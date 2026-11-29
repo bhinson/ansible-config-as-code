@@ -12,7 +12,7 @@
       {{ ((__x2ansible_app_config | to_json) ~ (__x2ansible_dynamic_plugins | to_json) ~ __x2ansible_platform_ca
           ~ openshift_automation_x2ansible_github_client_id ~ __x2ansible_github_client_secret
           ~ openshift_automation_x2ansible_llm_url ~ __x2ansible_llm_token ~ openshift_automation_x2ansible_llm_model
-          ~ (__x2ansible_user_token | default(''))) | hash('sha256') }}
+          ~ (__x2ansible_user_token | default('')) ~ (__x2ansible_vertex_credentials | default('') | string)) | hash('sha256') }}
   no_log: true
 
 - name: Deploy | Apply the app-config and dynamic plug-in ConfigMaps

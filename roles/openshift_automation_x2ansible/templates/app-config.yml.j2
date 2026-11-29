@@ -57,16 +57,33 @@ x2a:
                   - name: custom-ca-bundle
                     mountPath: /etc/pki/tls/custom-ca
                     readOnly: true
+{% if __x2ansible_vertex %}
+                  - name: llm-credentials
+                    mountPath: /var/run/x2ansible/llm
+                    readOnly: true
+{% endif %}
             volumes:
               - name: custom-ca-bundle
                 configMap:
                   name: {{ openshift_automation_x2ansible_name }}-ca-bundle
+{% if __x2ansible_vertex %}
+              - name: llm-credentials
+                secret:
+                  secretName: {{ openshift_automation_x2ansible_name }}-llm-credentials
+{% endif %}
   credentials:
-    # Passed to each Job as environment variables (LiteLLM reads OPENAI_API_BASE / OPENAI_API_KEY)
+    # Passed to each Job as environment variables (LiteLLM reads OPENAI_API_BASE / OPENAI_API_KEY, or the VERTEXAI_*
+    # variables and the credentials file)
     llm:
       LLM_MODEL: ${LLM_MODEL}
+{% if __x2ansible_vertex %}
+      VERTEXAI_PROJECT: {{ openshift_automation_x2ansible_vertex_project | to_json }}
+      VERTEXAI_LOCATION: {{ openshift_automation_x2ansible_vertex_location | to_json }}
+      GOOGLE_APPLICATION_CREDENTIALS: /var/run/x2ansible/llm/credentials.json
+{% else %}
       OPENAI_API_BASE: ${OPENAI_API_BASE}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
+{% endif %}
       MAX_TOKENS: {{ openshift_automation_x2ansible_llm_max_tokens | string | to_json }}
       SUMMARY_CONTEXT_SIZE: {{ openshift_automation_x2ansible_llm_summary_context_size | to_json }}
 {% if openshift_automation_x2ansible_publish_to_platform | bool %}

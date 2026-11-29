@@ -3,6 +3,7 @@
   ansible.builtin.set_fact:
     __x2ansible_small: "{{ (openshift_automation_x2ansible_resource_profile | default('default', true)) == 'small' }}"
     __x2ansible_github_sign_in: "{{ openshift_automation_x2ansible_github_client_id | default('', true) | length > 0 }}"
+    __x2ansible_vertex: "{{ openshift_automation_x2ansible_llm_provider == 'vertex_ai' }}"
     __x2ansible_platform_url: >-
       {{ ((openshift_automation_x2ansible_platform_url | default('', true) or aap_hostname | default(''))
           | regex_replace('^(?!https?://)(.+)$', 'https://\1')) | regex_replace('/+$', '') }}
@@ -21,12 +22,28 @@
   register: __x2ansible_stored_secret
   no_log: true
 
+- name: Discover | Read the stored Vertex AI credentials
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Secret
+    namespace: "{{ openshift_automation_x2ansible_namespace }}"
+    name: "{{ openshift_automation_x2ansible_name }}-llm-credentials"
+  register: __x2ansible_stored_llm_credentials
+  no_log: true
+  when: __x2ansible_vertex | bool
+
 - name: Discover | Use the stored LLM token and GitHub client secret when none is given
   ansible.builtin.set_fact:
     __x2ansible_llm_token: >-
       {{ openshift_automation_x2ansible_llm_token | default('', true)
          or (__x2ansible_stored_secret.resources[0].data.OPENAI_API_KEY | default('') | b64decode
              if __x2ansible_stored_secret.resources | length > 0 else '') }}
+    __x2ansible_vertex_credentials: >-
+      {{ (openshift_automation_x2ansible_vertex_credentials | to_json
+          if openshift_automation_x2ansible_vertex_credentials is mapping
+          else openshift_automation_x2ansible_vertex_credentials | default('', true))
+         or (__x2ansible_stored_llm_credentials.resources[0].data['credentials.json'] | default('') | b64decode
+             if (__x2ansible_stored_llm_credentials.resources | default([])) | length > 0 else '') }}
     __x2ansible_github_client_secret: >-
       {{ openshift_automation_x2ansible_github_client_secret | default('', true)
          or (__x2ansible_stored_secret.resources[0].data.AUTH_GITHUB_CLIENT_SECRET | default('') | b64decode
@@ -36,9 +53,14 @@
 - name: Discover | Check required inputs
   ansible.builtin.assert:
     that:
-      - openshift_automation_x2ansible_llm_url is match('https?://.+')
-      - __x2ansible_llm_token | length > 0
+      - openshift_automation_x2ansible_llm_provider in ['openai', 'vertex_ai']
       - openshift_automation_x2ansible_llm_model | default('', true) | length > 0
+      - __x2ansible_vertex or openshift_automation_x2ansible_llm_url is match('https?://.+')
+      - __x2ansible_vertex or __x2ansible_llm_token | length > 0
+      - >-
+        not __x2ansible_vertex
+        or (openshift_automation_x2ansible_vertex_project | length > 0 and openshift_automation_x2ansible_vertex_location | length > 0
+            and __x2ansible_vertex_credentials | length > 0)
       - __x2ansible_github_sign_in or (openshift_automation_x2ansible_allow_guest_sign_in | bool)
       - not (__x2ansible_github_sign_in and __x2ansible_github_client_secret | length == 0)
       - >-
@@ -51,7 +73,8 @@
         not (openshift_automation_x2ansible_publish_to_platform | bool)
         or (__x2ansible_platform_url is match('https?://.+') and __x2ansible_platform_token | length > 0)
     fail_msg: >-
-      Need the LLM URL, token (the first time) and model; a GitHub OAuth app client ID and secret (or allow guest sign-in); and, to publish
+      Need the LLM model and, for an OpenAI-compatible API, its URL and token (the first time), or for Vertex AI the
+      project, location and credentials file (the first time); a GitHub OAuth app client ID and secret (or allow guest sign-in); and, to publish
       or create the target virtual machine, the Ansible Automation Platform URL and a token (Red Hat Ansible Automation
       Platform credential); a registration organization when an activation key is set.
     quiet: true

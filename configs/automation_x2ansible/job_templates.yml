@@ -51,21 +51,55 @@ controller_templates__automation_x2ansible:
           choices: ["false", "true"]
           required: true
           default: "false"
-        - question_name: LLM base URL
-          question_description: OpenAI-compatible API base URL including /v1, for example https://llm.example.com/v1
-          variable: openshift_automation_x2ansible_llm_url
-          type: text
+        - question_name: LLM provider
+          question_description: openai = OpenAI-compatible API (URL and token); vertex_ai = Google Vertex AI (project, location, credentials)
+          variable: openshift_automation_x2ansible_llm_provider
+          type: multiplechoice
+          choices: [openai, vertex_ai]
           required: true
-          default: "{{ site_automation_x2ansible_llm_url }}"
+          default: "{{ site_automation_x2ansible_llm_provider }}"
         - question_name: LLM model
-          question_description: LiteLLM model name, for example openai/<model> (needs tool calling)
+          question_description: >-
+            LiteLLM model name, openai/<model> or vertex_ai/<model>; needs strong tool calling and forced tool use
           variable: openshift_automation_x2ansible_llm_model
           type: text
           required: true
           default: "{{ site_automation_x2ansible_llm_model }}"
-        - question_name: LLM API token
-          question_description: Empty = keep the stored one (required the first time)
+        - question_name: LLM max tokens
+          question_description: Maximum tokens per LLM response (frontier models, about 16000)
+          variable: openshift_automation_x2ansible_llm_max_tokens
+          type: integer
+          min: 1024
+          max: 200000
+          required: true
+          default: "{{ site_automation_x2ansible_llm_max_tokens }}"
+        - question_name: OpenAI-compatible base URL
+          question_description: Base URL including /v1, for example https://llm.example.com/v1 (provider openai)
+          variable: openshift_automation_x2ansible_llm_url
+          type: text
+          required: false
+          default: "{{ site_automation_x2ansible_llm_url }}"
+        - question_name: OpenAI-compatible API token
+          question_description: Provider openai; empty = keep the stored one (required the first time)
           variable: openshift_automation_x2ansible_llm_token
+          type: password
+          required: false
+        - question_name: Vertex AI project
+          variable: openshift_automation_x2ansible_vertex_project
+          type: text
+          required: false
+          default: "{{ site_automation_x2ansible_vertex_project }}"
+        - question_name: Vertex AI location
+          question_description: Region of the model, for example us or us-east5
+          variable: openshift_automation_x2ansible_vertex_location
+          type: text
+          required: false
+          default: "{{ site_automation_x2ansible_vertex_location }}"
+        - question_name: Vertex AI credentials (JSON)
+          question_description: >-
+            Content of a Google credentials JSON file (service account key or application default credentials); empty =
+            keep the stored one (required the first time)
+          variable: openshift_automation_x2ansible_vertex_credentials
           type: password
           required: false
         - question_name: Publish to Ansible Automation Platform
