@@ -35,7 +35,7 @@ openshift_automation_x2ansible_llm_model: ""
 openshift_automation_x2ansible_llm_url: ""
 openshift_automation_x2ansible_llm_token: ""
 # vertex_ai: Google Cloud project and location, and a Google credentials JSON file's content (service account key or
-# gcloud application default credentials); empty on reruns = keep the stored file
+# gcloud application default credentials), passed to the Jobs as VERTEXAI_CREDENTIALS; empty on reruns = keep the stored one
 openshift_automation_x2ansible_vertex_project: ""
 openshift_automation_x2ansible_vertex_location: ""
 openshift_automation_x2ansible_vertex_credentials: ""
@@ -63,6 +63,9 @@ openshift_automation_x2ansible_platform_username: x2ansible
 openshift_automation_x2ansible_platform_url: ""
 # Token this job uses to create the user (needs user and role admin rights); empty = aap_token (same credential)
 openshift_automation_x2ansible_platform_token: ""
+# Convertor Jobs verify the AAP certificate (publish). Plug-in 2.0.0 can't give the Jobs the CA bundle, so this only
+# works when the system trust of the convertor image accepts the AAP certificate; false = skip the check.
+openshift_automation_x2ansible_platform_verify_ssl: true
 # Certificate authority (PEM) for the AAP URL; empty = the OpenShift ingress certificate authority
 openshift_automation_x2ansible_ca_certificate: ""
 

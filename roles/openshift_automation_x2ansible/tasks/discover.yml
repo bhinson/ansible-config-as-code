@@ -42,7 +42,8 @@
       {{ (openshift_automation_x2ansible_vertex_credentials | to_json
           if openshift_automation_x2ansible_vertex_credentials is mapping
           else openshift_automation_x2ansible_vertex_credentials | default('', true))
-         or (__x2ansible_stored_llm_credentials.resources[0].data['credentials.json'] | default('') | b64decode
+         or (__x2ansible_stored_llm_credentials.resources[0].data['VERTEXAI_CREDENTIALS']
+             | default(__x2ansible_stored_llm_credentials.resources[0].data['credentials.json'] | default('')) | b64decode
              if (__x2ansible_stored_llm_credentials.resources | default([])) | length > 0 else '') }}
     __x2ansible_github_client_secret: >-
       {{ openshift_automation_x2ansible_github_client_secret | default('', true)

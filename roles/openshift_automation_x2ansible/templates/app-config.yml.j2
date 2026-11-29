@@ -43,7 +43,8 @@ x2a:
     imageTag: {{ openshift_automation_x2ansible_convertor_image_tag | string | to_json }}
     ttlSecondsAfterFinished: {{ openshift_automation_x2ansible_job_ttl_seconds | int }}
     resources: {{ openshift_automation_x2ansible_resources['small' if __x2ansible_small else 'default'].job | to_json }}
-    # Every Job trusts the certificate authority bundle (the convertor reads AAP_CA_BUNDLE for its AAP calls)
+    # Every Job trusts the certificate authority bundle (the convertor reads AAP_CA_BUNDLE for its AAP calls). Only
+    # plug-in versions with x2a.kubernetes.deploymentPatch apply this (2.0.0 doesn't; see ..._platform_verify_ssl).
     deploymentPatch:
       spec:
         template:
@@ -57,29 +58,20 @@ x2a:
                   - name: custom-ca-bundle
                     mountPath: /etc/pki/tls/custom-ca
                     readOnly: true
-{% if __x2ansible_vertex %}
-                  - name: llm-credentials
-                    mountPath: /var/run/x2ansible/llm
-                    readOnly: true
-{% endif %}
             volumes:
               - name: custom-ca-bundle
                 configMap:
                   name: {{ openshift_automation_x2ansible_name }}-ca-bundle
-{% if __x2ansible_vertex %}
-              - name: llm-credentials
-                secret:
-                  secretName: {{ openshift_automation_x2ansible_name }}-llm-credentials
-{% endif %}
   credentials:
-    # Passed to each Job as environment variables (LiteLLM reads OPENAI_API_BASE / OPENAI_API_KEY, or the VERTEXAI_*
-    # variables and the credentials file)
+    # Copied into each project's Secret when the project is created and passed to its Jobs as environment variables
+    # (LiteLLM reads OPENAI_API_BASE / OPENAI_API_KEY, or VERTEXAI_PROJECT / _LOCATION / _CREDENTIALS = JSON text).
+    # Projects created before a change keep the old values: create them again.
     llm:
       LLM_MODEL: ${LLM_MODEL}
 {% if __x2ansible_vertex %}
       VERTEXAI_PROJECT: {{ openshift_automation_x2ansible_vertex_project | to_json }}
       VERTEXAI_LOCATION: {{ openshift_automation_x2ansible_vertex_location | to_json }}
-      GOOGLE_APPLICATION_CREDENTIALS: /var/run/x2ansible/llm/credentials.json
+      VERTEXAI_CREDENTIALS: ${VERTEXAI_CREDENTIALS}
 {% else %}
       OPENAI_API_BASE: ${OPENAI_API_BASE}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
@@ -91,5 +83,5 @@ x2a:
       url: ${AAP_URL}
       orgName: ${AAP_ORG_NAME}
       oauthToken: ${AAP_OAUTH_TOKEN}
-      skipSSLVerification: false
+      skipSSLVerification: {{ (not (openshift_automation_x2ansible_platform_verify_ssl | bool)) | to_json }}
 {% endif %}

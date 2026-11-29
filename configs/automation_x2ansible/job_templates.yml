@@ -115,6 +115,13 @@ controller_templates__automation_x2ansible:
           type: text
           required: true
           default: "{{ site_organization }}"
+        - question_name: Convertor jobs verify the Ansible Automation Platform certificate
+          question_description: false = skip the check when publishing (needed when the certificate isn't publicly trusted)
+          variable: openshift_automation_x2ansible_platform_verify_ssl
+          type: multiplechoice
+          choices: ["true", "false"]
+          required: true
+          default: "{{ site_automation_x2ansible_platform_verify_ssl }}"
         - question_name: Ansible Automation Platform username
           variable: openshift_automation_x2ansible_platform_username
           type: text

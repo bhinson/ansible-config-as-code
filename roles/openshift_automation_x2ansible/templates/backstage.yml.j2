@@ -10,6 +10,9 @@ application:
   extraEnvs:
     secrets:
       - name: {{ openshift_automation_x2ansible_name }}-secrets
+{% if __x2ansible_vertex %}
+      - name: {{ openshift_automation_x2ansible_name }}-llm-credentials
+{% endif %}
   route:
     enabled: true
 {% if openshift_automation_x2ansible_route_host | default('', true) | length > 0 %}

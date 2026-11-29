@@ -88,6 +88,8 @@ site_automation_x2ansible_vertex_location: ""
 # x2ansible target virtual machine ("true"/"false") and its registration: activation key, organization (Satellite label
 # or Red Hat organization ID) and Satellite host name (empty = register to Red Hat).
 site_automation_x2ansible_target_vm: "false"
+# Convertor jobs verify the AAP certificate when publishing ("false" when it is not publicly trusted)
+site_automation_x2ansible_platform_verify_ssl: "true"
 site_automation_x2ansible_target_vm_activation_key: ""
 site_automation_x2ansible_target_vm_registration_organization: ""
 site_automation_x2ansible_target_vm_registration_server: ""

@@ -29,7 +29,11 @@ The x2a plug-ins and the convertor are community projects, not supported by Red 
 
 - LLM: `openshift_automation_x2ansible_llm_provider` `openai` (`_llm_url` with `/v1`, `_llm_token`) or `vertex_ai`
   (`_vertex_project`, `_vertex_location`, `_vertex_credentials` = Google credentials JSON, stored in Secret
-  `<name>-llm-credentials` and mounted into every Job), plus `_llm_model` (LiteLLM name). The convertor is a multi-step
+  `<name>-llm-credentials` and passed to the Jobs as `VERTEXAI_CREDENTIALS`), plus `_llm_model` (LiteLLM name).
+  x2a copies the LLM and AAP settings into a per-project Secret when a project is created: after changing them,
+  create the projects again (their retries keep the old values).
+- Plug-in 2.0.0 ignores `x2a.kubernetes.deploymentPatch`, so the Jobs don't get the CA bundle: set
+  `openshift_automation_x2ansible_platform_verify_ssl: false` when the AAP certificate isn't publicly trusted. The convertor is a multi-step
   agent: the model must handle tool calling and forced tool use (`tool_choice` "required") reliably. Tested: Claude
   Sonnet 4.5 on Vertex AI works; smaller open-weight models (14B to 120B) didn't write the migration plan; Claude Sonnet
   5.5 rejects forced tool use.
