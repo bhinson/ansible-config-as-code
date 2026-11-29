@@ -14,6 +14,9 @@ auth:
       production:
         clientId: ${AUTH_GITHUB_CLIENT_ID}
         clientSecret: ${AUTH_GITHUB_CLIENT_SECRET}
+{% if openshift_automation_x2ansible_github_scopes | length > 0 %}
+        additionalScopes: {{ openshift_automation_x2ansible_github_scopes | to_json }}
+{% endif %}
         signIn:
           resolvers:
             - resolver: usernameMatchingUserEntityName

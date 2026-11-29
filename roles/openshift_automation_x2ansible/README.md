@@ -40,6 +40,8 @@ The x2a plug-ins and the convertor are community projects, not supported by Red 
 - Sign-in: `openshift_automation_x2ansible_github_client_id` / `_github_client_secret`. Create a GitHub OAuth app with
   the x2ansible URL as homepage and `<URL>/api/auth/github/handler/frame` as callback (the job output shows both).
   Without one, `openshift_automation_x2ansible_allow_guest_sign_in: true` deploys with guest sign-in (Git steps fail).
+- `openshift_automation_x2ansible_github_scopes` (default `[repo]`): extra scopes requested at GitHub sign-in. x2a
+  pushes results with the user's token, so without write scope the push fails with "Invalid username or token".
 - On reruns an empty LLM token or GitHub client secret keeps the stored one.
 - `openshift_automation_x2ansible_resource_profile`: `small` lowers CPU requests for x2ansible and the Jobs.
 - Images: the convertor tag is pinned (`sha-<commit>`; upstream has no version tags); plug-in tag

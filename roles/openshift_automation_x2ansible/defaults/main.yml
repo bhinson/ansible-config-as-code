@@ -22,6 +22,10 @@ openshift_automation_x2ansible_route_host: ""
 # GitHub OAuth app: Homepage URL = the x2ansible URL, Authorization callback URL = <URL>/api/auth/github/handler/frame
 openshift_automation_x2ansible_github_client_id: ""
 openshift_automation_x2ansible_github_client_secret: ""
+# Extra GitHub OAuth scopes requested at sign-in. x2a pushes conversion results with the signed-in user's token, so it
+# needs write access to the repositories: repo (public and private) or public_repo (public only). Users approve the new
+# scope at their next sign-in; projects created before keep their old token, so create them again.
+openshift_automation_x2ansible_github_scopes: [repo]
 # Guest sign-in when no GitHub OAuth app is set (anyone who reaches the URL; Git steps won't work). For a first look only.
 openshift_automation_x2ansible_allow_guest_sign_in: false
 
