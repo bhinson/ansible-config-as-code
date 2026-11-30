@@ -49,8 +49,11 @@ openshift_automation_x2ansible_llm_summary_context_size: compact
 
 # --- convertor Jobs ---
 openshift_automation_x2ansible_convertor_image: quay.io/x2ansible/x2a-convertor
-# Upstream publishes commit tags only (sha-<commit>); pin one instead of latest
-openshift_automation_x2ansible_convertor_image_tag: sha-7b2cff9
+# Upstream publishes commit tags only (sha-<commit>); pin one instead of latest. The image must match the plug-in's Job
+# script: plug-in 2.0.0 expects migrated roles at modules/<module>/ansible/roles/<role>, but convertor commit 3055b1f
+# (2026-10-15) moved them into a collection, so publish fails with "Migrated role not found". sha-e5126c8
+# (2026-10-12) is the newest image with the old layout.
+openshift_automation_x2ansible_convertor_image_tag: sha-e5126c8
 # Finished Jobs are deleted after this many seconds
 openshift_automation_x2ansible_job_ttl_seconds: 86400
 

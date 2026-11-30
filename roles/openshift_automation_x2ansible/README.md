@@ -10,7 +10,9 @@ large language model (LLM).
 - **Publish:** a dedicated Ansible Automation Platform (AAP) user ("Organization Project Admin" in the chosen
   organization, default `Default`) creates an AAP project for each migration.
 
-The x2a plug-ins and the convertor are community projects, not supported by Red Hat. Collections: `redhat.openshift`,
+The x2a plug-ins and the convertor are community projects, not supported by Red Hat. Source technologies: Chef, Puppet
+and PowerShell have analyzers; Salt is accepted, but its analyzer is still a placeholder upstream (init works, analyze
+returns "Salt analysis not available"). Collections: `redhat.openshift`,
 `kubernetes.core`, `ansible.platform` (all Red Hat certified).
 
 ## What it creates
@@ -45,7 +47,9 @@ The x2a plug-ins and the convertor are community projects, not supported by Red 
 - On reruns an empty LLM token or GitHub client secret keeps the stored one.
 - `openshift_automation_x2ansible_resource_profile`: `small` lowers CPU requests for x2ansible and the Jobs.
 - Images: the convertor tag is pinned (`sha-<commit>`; upstream has no version tags); plug-in tag
-  `bs_<Backstage version>__<plug-in version>` must match the Backstage version of the RHDH release.
+  `bs_<Backstage version>__<plug-in version>` must match the Backstage version of the RHDH release. The two must also
+  match each other: plug-in 2.0.0's Job script expects the pre-collection role layout, so the convertor is pinned to the
+  last image before that change (see defaults). Change them together.
 
 ## Running a converted role
 
