@@ -4,6 +4,13 @@
     __x2ansible_small: "{{ (openshift_automation_x2ansible_resource_profile | default('default', true)) == 'small' }}"
     __x2ansible_github_sign_in: "{{ openshift_automation_x2ansible_github_client_id | default('', true) | length > 0 }}"
     __x2ansible_vertex: "{{ openshift_automation_x2ansible_llm_provider == 'vertex_ai' }}"
+    __x2ansible_job_image: "{{ openshift_automation_x2ansible_convertor_image }}"
+    __x2ansible_job_image_tag: "{{ openshift_automation_x2ansible_convertor_image_tag }}"
+    # Survey answers are comma-separated strings
+    __x2ansible_extra_packages: >-
+      {{ (openshift_automation_x2ansible_convertor_extra_python_packages.split(',')
+          if openshift_automation_x2ansible_convertor_extra_python_packages is string
+          else openshift_automation_x2ansible_convertor_extra_python_packages) | map('trim') | select | list }}
     __x2ansible_platform_url: >-
       {{ ((openshift_automation_x2ansible_platform_url | default('', true) or aap_hostname | default(''))
           | regex_replace('^(?!https?://)(.+)$', 'https://\1')) | regex_replace('/+$', '') }}

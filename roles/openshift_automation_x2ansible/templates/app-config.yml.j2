@@ -42,8 +42,8 @@ x2a:
   callbackBaseUrl: http://backstage-{{ openshift_automation_x2ansible_name }}.{{ openshift_automation_x2ansible_namespace }}.svc.cluster.local/api/x2a
   kubernetes:
     namespace: {{ openshift_automation_x2ansible_namespace }}
-    image: {{ openshift_automation_x2ansible_convertor_image }}
-    imageTag: {{ openshift_automation_x2ansible_convertor_image_tag | string | to_json }}
+    image: {{ __x2ansible_job_image }}
+    imageTag: {{ __x2ansible_job_image_tag | string | to_json }}
     ttlSecondsAfterFinished: {{ openshift_automation_x2ansible_job_ttl_seconds | int }}
     resources: {{ openshift_automation_x2ansible_resources['small' if __x2ansible_small else 'default'].job | to_json }}
     # Every Job trusts the certificate authority bundle (the convertor reads AAP_CA_BUNDLE for its AAP calls). Only

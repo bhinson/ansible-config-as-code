@@ -73,6 +73,14 @@ controller_templates__automation_x2ansible:
           max: 200000
           required: true
           default: "{{ site_automation_x2ansible_llm_max_tokens }}"
+        - question_name: Extra convertor Python packages
+          question_description: >-
+            Comma-separated; non-empty builds a custom convertor image in the cluster (Vertex AI with the pinned image
+            needs google-cloud-aiplatform>=1.38)
+          variable: openshift_automation_x2ansible_convertor_extra_python_packages
+          type: text
+          required: false
+          default: "{{ site_automation_x2ansible_convertor_extra_python_packages }}"
         - question_name: OpenAI-compatible base URL
           question_description: Base URL including /v1, for example https://llm.example.com/v1 (provider openai)
           variable: openshift_automation_x2ansible_llm_url

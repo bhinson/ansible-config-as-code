@@ -30,6 +30,10 @@
       ansible.builtin.include_tasks: platform_user.yml
       when: openshift_automation_x2ansible_publish_to_platform | bool
 
+    - name: Main | Build the custom convertor image (extra Python packages)
+      ansible.builtin.include_tasks: convertor_image.yml
+      when: __x2ansible_extra_packages | length > 0
+
     - name: Main | Create the Secret and the certificate authority bundle
       ansible.builtin.include_tasks: credentials.yml
 

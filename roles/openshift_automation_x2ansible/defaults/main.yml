@@ -54,6 +54,10 @@ openshift_automation_x2ansible_convertor_image: quay.io/x2ansible/x2a-convertor
 # (2026-10-15) moved them into a collection, so publish fails with "Migrated role not found". sha-e5126c8
 # (2026-10-12) is the newest image with the old layout.
 openshift_automation_x2ansible_convertor_image_tag: sha-e5126c8
+# Extra Python packages for the convertor: non-empty = build a custom image (pinned image + these packages) in the
+# cluster's internal registry and run the Jobs with it. The pinned image needs ["google-cloud-aiplatform>=1.38"] for
+# Vertex AI (its LiteLLM imports the Vertex AI SDK, which the image's old google-cloud-aiplatform lacks).
+openshift_automation_x2ansible_convertor_extra_python_packages: []
 # Finished Jobs are deleted after this many seconds
 openshift_automation_x2ansible_job_ttl_seconds: 86400
 

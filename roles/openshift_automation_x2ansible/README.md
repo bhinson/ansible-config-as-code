@@ -34,6 +34,9 @@ returns "Salt analysis not available"). Collections: `redhat.openshift`,
   `<name>-llm-credentials` and passed to the Jobs as `VERTEXAI_CREDENTIALS`), plus `_llm_model` (LiteLLM name).
   x2a copies the LLM and AAP settings into a per-project Secret when a project is created: after changing them,
   create the projects again (their retries keep the old values).
+- `openshift_automation_x2ansible_convertor_extra_python_packages`: non-empty = custom convertor image built in the
+  cluster (BuildConfig + ImageStream `x2a-convertor`, internal registry). Vertex AI with the pinned image needs
+  `["google-cloud-aiplatform>=1.38"]` ("No module named 'vertexai'" otherwise).
 - Plug-in 2.0.0 ignores `x2a.kubernetes.deploymentPatch`, so the Jobs don't get the CA bundle: set
   `openshift_automation_x2ansible_platform_verify_ssl: false` when the AAP certificate isn't publicly trusted. The convertor is a multi-step
   agent: the model must handle tool calling and forced tool use (`tool_choice` "required") reliably. Tested: Claude

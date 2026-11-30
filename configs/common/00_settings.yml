@@ -85,6 +85,8 @@ site_automation_x2ansible_llm_model: ""
 site_automation_x2ansible_llm_max_tokens: 8192
 site_automation_x2ansible_vertex_project: ""
 site_automation_x2ansible_vertex_location: ""
+# Extra Python packages for a custom convertor image (comma-separated; empty = upstream image)
+site_automation_x2ansible_convertor_extra_python_packages: ""
 # x2ansible target virtual machine ("true"/"false") and its registration: activation key, organization (Satellite label
 # or Red Hat organization ID) and Satellite host name (empty = register to Red Hat).
 site_automation_x2ansible_target_vm: "false"

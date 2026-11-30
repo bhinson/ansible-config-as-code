@@ -1,0 +1,65 @@
+---
+# Optional custom convertor image: the pinned upstream image plus extra Python packages, built in the cluster (OpenShift
+# BuildConfig, Docker strategy) into the internal registry. Used when the pinned image lacks a library, for example the
+# Vertex AI SDK that its LiteLLM version needs. The tag carries a hash of the package list, so a change builds a new tag.
+
+- name: Convertor image | Work out the image names
+  ansible.builtin.set_fact:
+    __x2ansible_build_tag: >-
+      {{ openshift_automation_x2ansible_convertor_image_tag }}-{{
+         (__x2ansible_extra_packages | join(' ')) | hash('sha256') | truncate(8, true, '') }}
+    __x2ansible_build_dockerfile: |
+      FROM {{ openshift_automation_x2ansible_convertor_image }}:{{ openshift_automation_x2ansible_convertor_image_tag }}
+      USER 0
+      RUN cd /app && uv pip install --python /app/.venv/bin/python {{ __x2ansible_extra_packages | map('quote') | join(' ') }}
+      # Keep "uv run" from syncing the environment back to the project's lock file
+      ENV UV_NO_SYNC=1
+      USER 1001
+
+- name: Convertor image | Apply the image stream and build configuration
+  redhat.openshift.k8s:  # noqa: fqcn[canonical]
+    state: present
+    apply: true
+    definition:
+      - apiVersion: image.openshift.io/v1
+        kind: ImageStream
+        metadata:
+          name: x2a-convertor
+          namespace: "{{ openshift_automation_x2ansible_namespace }}"
+      - apiVersion: build.openshift.io/v1
+        kind: BuildConfig
+        metadata:
+          name: x2a-convertor
+          namespace: "{{ openshift_automation_x2ansible_namespace }}"
+        spec:
+          source:
+            dockerfile: "{{ __x2ansible_build_dockerfile }}"
+          strategy:
+            dockerStrategy: {}
+          output:
+            to:
+              kind: ImageStreamTag
+              name: "x2a-convertor:{{ __x2ansible_build_tag }}"
+          # A new build whenever the configuration (and so the tag) changes
+          triggers:
+            - type: ConfigChange
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+
+- name: Convertor image | Wait for the image (first build takes a few minutes)
+  kubernetes.core.k8s_info:
+    api_version: image.openshift.io/v1
+    kind: ImageStreamTag
+    namespace: "{{ openshift_automation_x2ansible_namespace }}"
+    name: "x2a-convertor:{{ __x2ansible_build_tag }}"
+  register: __x2ansible_build_image
+  until: __x2ansible_build_image.resources | length > 0
+  retries: "{{ openshift_automation_x2ansible_wait_retries }}"
+  delay: "{{ openshift_automation_x2ansible_wait_delay }}"
+
+- name: Convertor image | Use the built image for the Jobs
+  ansible.builtin.set_fact:
+    __x2ansible_job_image: >-
+      image-registry.openshift-image-registry.svc:5000/{{ openshift_automation_x2ansible_namespace }}/x2a-convertor
+    __x2ansible_job_image_tag: "{{ __x2ansible_build_tag }}"
+...
