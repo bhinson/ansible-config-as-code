@@ -140,6 +140,8 @@ for what's specific to this repo.
 - Developer Hub only: `skills/automation-developer-hub-install-openshift` (Developer Hub with the Ansible plug-ins and the
   shared RHDH operator role).
 - MCP server only: `skills/automation-mcp-install-openshift` (spec.mcp, AnsibleMCPServer recreation, OAuth 2.1).
+- x2ansible only: `skills/automation-x2ansible-install-openshift` (plug-in/convertor version pinning, LLM requirements,
+  GitHub scopes, publishing to AAP, reviewing converted roles).
 - Automation portal only: `skills/automation-portal-install-openshift` (install/troubleshoot the portal operator and
   AutomationPortal, AAP OAuth application and catalog token).
 

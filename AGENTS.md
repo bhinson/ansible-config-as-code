@@ -47,7 +47,9 @@ are linked, never copied, so they stay current.
 
 ## x2ansible (only when working on it)
 - x2ansible on OpenShift (`roles/openshift_automation_x2ansible`): x2a plug-ins for Red Hat Developer Hub, convertor
-  Jobs, GitHub sign-in, dedicated AAP user: read the role's README.
+  Jobs, GitHub sign-in, dedicated AAP user: read the role's README and
+  [skills/automation-x2ansible-install-openshift](skills/automation-x2ansible-install-openshift/SKILL.md) (version
+  pinning, LLM requirements, reviewing converted roles).
 
 ## Always
 - **Never** write self-referential Jinja under task `vars:` (`key: "{{ key | default([]) }}"`); it causes recursive
