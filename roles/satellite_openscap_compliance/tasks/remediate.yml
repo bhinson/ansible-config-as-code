@@ -69,6 +69,10 @@
       check_mode: false
       changed_when: false
 
+    # The SCAP Security Guide playbooks gather all facts (play gather_facts) and test, for example, ansible_virtualization_type
+    - name: Remediate | Gather all facts for the remediation tasks
+      ansible.builtin.setup:
+
     - name: Remediate | Apply the baseline ({{ 'check only' if satellite_openscap_compliance_check_only | bool else 'changing the host' }})
       ansible.builtin.include_tasks:
         file: "{{ __openscap_remediation_dir.path }}/{{ inventory_hostname }}-tasks.yml"
