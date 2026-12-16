@@ -25,6 +25,14 @@ a plain `oscap` scan mode (`satellite_openscap_compliance_scan_mode`) can be add
   them back to profile IDs. Short or full profile IDs are accepted too. Satellite object names keep the profile ID.
 - One profile ID per run, applied with each host's own RHEL major version content: policies are per profile and major
   version. Hosts whose content lacks the profile are skipped and reported.
+- **Tailoring (default on, survey "Keep passwordless sudo for the automation user"):** for the baselines in
+  `satellite_openscap_compliance_tailoring_profiles` (cis, cis_workstation_l2, stig, stig_gui) the scan creates a
+  Satellite tailoring file "<policy name> - tailored" per RHEL major that deselects
+  `satellite_openscap_compliance_tailoring_deselect_rules` (`sudo_remove_nopasswd`), and the policy uses its tailored
+  profile; remediation leaves those rules' tasks out. An existing tailoring file is kept: delete it in Satellite after
+  changing the rule list.
+- Configure Satellite synchronizes a repository only when it was just enabled or never synchronized successfully, so a
+  rerun changes nothing; add the repositories to a Satellite sync plan for regular updates.
 - A non-compliant result does not fail the scan job.
 - Reports are published with `kubernetes.core.k8s_cp` as a service account limited to the report web server's namespace
   (credential "OpenSCAP compliance - report publisher", created by `openshift_openscap_compliance`).

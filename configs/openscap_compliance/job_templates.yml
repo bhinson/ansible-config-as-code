@@ -247,6 +247,15 @@ controller_templates__openscap_compliance:
           type: text
           required: true
           default: "{{ site_openscap_compliance_satellite_organization }}"
+        - question_name: Keep passwordless sudo for the automation user
+          question_description: >-
+            For the CIS Level 2 and DISA STIG baselines, a Satellite tailoring file deselects the rule that removes
+            NOPASSWD from sudoers (scan and remediation), so these jobs keep working after a remediation
+          variable: satellite_openscap_compliance_tailoring
+          type: multiplechoice
+          choices: ["true", "false"]
+          required: true
+          default: "true"
         - question_name: Publish the HTML reports to the report web server
           variable: satellite_openscap_compliance_publish_reports
           type: multiplechoice
@@ -297,6 +306,15 @@ controller_templates__openscap_compliance:
           choices: "{{ site_openscap_compliance_profiles }}"
           required: true
           default: "{{ site_openscap_compliance_profile }}"
+        - question_name: Keep passwordless sudo for the automation user
+          question_description: >-
+            For the CIS Level 2 and DISA STIG baselines, a Satellite tailoring file deselects the rule that removes
+            NOPASSWD from sudoers (scan and remediation), so these jobs keep working after a remediation
+          variable: satellite_openscap_compliance_tailoring
+          type: multiplechoice
+          choices: ["true", "false"]
+          required: true
+          default: "true"
         - question_name: Check only (dry run)
           question_description: true = report what would change without changing the hosts
           variable: satellite_openscap_compliance_check_only

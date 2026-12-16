@@ -47,6 +47,7 @@ ansible-playbook playbooks/initialize_automation_platform.yml -e @/path/to/site.
 | `site_configuration_areas` | the seven use-case areas | the areas you want; add `platform_management` to manage AAP itself |
 | `site_organization` | `Default` | AAP organization that owns the objects |
 | `site_project_scm_url` / `site_project_scm_branch` | this repo / `main` | your fork, if you change the code |
+| `site_project_update_on_launch` | `true` | `false` saves the project sync time per job (for example in a live demo); jobs then run the last synced revision |
 | `site_automation_platform_validate_certs` | `true` | `false` only if jobs can't verify the AAP gateway certificate |
 | `site_execution_environment` | `Default execution environment` | an EE with the collections' Python dependencies (`kubernetes`) |
 | `site_automation_platform_gateway_host` | `aap.example.com` | your AAP gateway hostname (AO workflow allowlist survey default) |

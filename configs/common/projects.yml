@@ -6,6 +6,6 @@ controller_projects__common:
     scm_type: git
     scm_url: "{{ site_project_scm_url }}"
     scm_branch: "{{ site_project_scm_branch }}"
-    scm_update_on_launch: true
+    scm_update_on_launch: "{{ site_project_update_on_launch | bool }}"
     default_environment: "{{ site_execution_environment }}"
 ...

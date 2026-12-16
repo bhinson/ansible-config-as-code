@@ -36,6 +36,9 @@ site_organization: Default
 # Git URL and branch the AAP project syncs from (this repo; point it at your fork if you change the code).
 site_project_scm_url: https://github.com/bhinson/ansible-config-as-code.git
 site_project_scm_branch: main
+# Sync the project before every job (true); false saves the sync time (for example during a demo), but jobs then run the
+# last synced revision until the project is synced by hand
+site_project_update_on_launch: true
 # Whether jobs verify the AAP gateway certificate (credential "Configuration as code - Ansible Automation Platform").
 site_automation_platform_validate_certs: true
 # Execution environment for the job templates; needs kubernetes.core and the python kubernetes library.

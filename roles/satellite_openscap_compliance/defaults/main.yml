@@ -51,6 +51,12 @@ satellite_openscap_compliance_profile_labels:
   pci-dss: PCI-DSS v4.0.1 Control Baseline
   stig: DISA STIG
   stig_gui: DISA STIG with GUI
+# Tailoring: for these baselines a Satellite tailoring file deselects the rules below, so the automation user keeps
+# passwordless sudo (the jobs become root with it); policies of other baselines use the profile as it is.
+# cis and stig remove NOPASSWD from sudoers (rule sudo_remove_nopasswd); remediation skips the deselected rules too.
+satellite_openscap_compliance_tailoring: true
+satellite_openscap_compliance_tailoring_profiles: [cis, cis_workstation_l2, stig, stig_gui]
+satellite_openscap_compliance_tailoring_deselect_rules: [sudo_remove_nopasswd]
 # Policy and SCAP content names: "<prefix><profile> - RHEL <major>" and "<prefix>RHEL <major> - SCAP Security Guide <version>"
 satellite_openscap_compliance_name_prefix: "OpenSCAP compliance - "
 # Policy schedule required by Satellite (the job doesn't install the client's cron job; scans run when the job runs)

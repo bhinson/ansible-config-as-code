@@ -58,22 +58,28 @@
       ansible.builtin.include_tasks:
         file: "remediate_{{ satellite_openscap_compliance_remediation_scope }}.yml"
 
+    # The playbooks' guard tasks test ansible_check_mode, which a task-level check mode (include apply) doesn't set and
+    # which can't be overridden, so they test __openscap_check_mode instead. Rules the tailoring deselects (passwordless
+    # sudo for the automation user) are left out, like in the scan.
     - name: Remediate | Convert the playbook to a tasks file
       ansible.builtin.copy:
-        # The playbooks' guard tasks test ansible_check_mode, which a task-level check mode (include apply) doesn't set
-        # and which can't be overridden, so they test __openscap_check_mode instead
         content: >-
-          {{ ([{'name': 'Remediation | Set the baseline variables',
-                'ansible.builtin.set_fact': __openscap_play.vars | default({})
-                  | combine({'__openscap_check_mode': satellite_openscap_compliance_check_only | bool})}]
-              + __openscap_play.tasks | default([])) | to_nice_yaml(indent=2, width=1000)
-             | replace('ansible_check_mode', '__openscap_check_mode') }}
+          {% set __kept = [] %}{% for __task in __openscap_play.tasks | default([]) %}{% if (__task.tags | default([]))
+          | intersect(__openscap_skipped_rules) | length == 0 %}{% set _ = __kept.append(__task) %}{% endif %}{% endfor %}{{
+          ([{'name': 'Remediation | Set the baseline variables',
+             'ansible.builtin.set_fact': __openscap_play.vars | default({})
+               | combine({'__openscap_check_mode': satellite_openscap_compliance_check_only | bool})}]
+           + __kept) | to_nice_yaml(indent=2, width=1000) | replace('ansible_check_mode', '__openscap_check_mode') }}
         dest: "{{ __openscap_remediation_dir.path }}/{{ inventory_hostname }}-tasks.yml"
         mode: "0600"
       vars:
         __openscap_play: >-
           {{ lookup('ansible.builtin.file', __openscap_remediation_dir.path ~ '/' ~ inventory_hostname ~ '-playbook.yml')
              | from_yaml | first }}
+        __openscap_skipped_rules: >-
+          {{ satellite_openscap_compliance_tailoring_deselect_rules
+             if (satellite_openscap_compliance_tailoring | bool
+                 and __openscap_profile_short in satellite_openscap_compliance_tailoring_profiles) else [] }}
       delegate_to: localhost
       check_mode: false
       changed_when: false

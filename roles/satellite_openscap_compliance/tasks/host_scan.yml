@@ -1,4 +1,5 @@
 ---
+# The policy is found by ID (with a tailoring file its profile is the tailored one).
 # On each host: write the foreman_scap_client configuration from the host's Satellite policy settings and run the scan
 # for the baseline's policy. The client downloads the SCAP content from the OpenSCAP proxy, runs oscap and uploads the
 # ARF report; a scan changes nothing on the host. Failed rules are not an error.
@@ -6,7 +7,6 @@
   ansible.builtin.set_fact:
     __openscap_host_policy: >-
       {{ __openscap_policies_enc[inventory_hostname]
-         | selectattr('profile_id', 'equalto', __openscap_profile_id)
          | selectattr('id', 'in', __openscap_policy_ids_by_major[__openscap_major] | default([]))
          | first | default({}) }}
 

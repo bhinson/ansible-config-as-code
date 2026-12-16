@@ -64,6 +64,7 @@
       loop_control:
         loop_var: __openscap_repository_set
         label: "{{ __openscap_repository_set.name }}"
+      register: __openscap_repository_set_results
 
     - name: Configure | Find the enabled repositories
       ansible.builtin.uri:
@@ -83,8 +84,9 @@
           {{ __openscap_client_repositories.results | map(attribute='json') | map(attribute='results') | flatten
              | selectattr('content_type', 'equalto', 'yum') | list }}
 
-    # Always starts a synchronization (refreshes the repositories), so it reports a change on every run
-    - name: Configure | Synchronize the repositories
+    # Only repositories that were just enabled or never synchronized successfully; later updates need a
+    # Satellite sync plan (add the repositories to one), so a rerun with nothing new changes nothing
+    - name: Configure | Synchronize new repositories
       redhat.satellite.repository_sync:
         product: "{{ __openscap_repository.product.name }}"
         repository: "{{ __openscap_repository.name }}"
@@ -92,6 +94,9 @@
       loop_control:
         loop_var: __openscap_repository
         label: "{{ __openscap_repository.name }}"
+      when: >-
+        (__openscap_repository.last_sync | default({}, true)).result | default('') != 'success'
+        or __openscap_repository_set_results.results | selectattr('changed') | list | length > 0
 
     - name: Configure | Add the repositories to the content views
       ansible.builtin.include_tasks:
