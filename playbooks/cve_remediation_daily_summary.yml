@@ -1,0 +1,130 @@
+---
+# CVE remediation, daily check step 3 (read-only, localhost): turn the per-CVE triage results of the daily check's
+# first loop into one approval message and the list of CVEs to fix, reported to Automation Orchestrator (AO) with
+# set_stats. A job instead of an agent step: the loop output holds every step's full output (several thousand
+# characters per CVE, over AO's prompt limit), AO expressions can't pick one entry out of it (its keys contain dots),
+# and host limits should not be retyped by a large language model (LLM).
+# Inputs (extra vars from the AO workflow):
+#  - cve_remediation_daily_find: the find job's artifacts (${<find step>.artifacts}): ao_new_cves (the loop items, in
+#    loop order), ao_window_start/_end, ao_overflow_cves.
+#  - cve_remediation_daily_results: the first loop's iteration_results (${<loop>.iteration_results}): keys
+#    "<step id>.<output field>", one list entry per CVE in loop order.
+#  - cve_remediation_daily_triage_step: the triage step's ID (default daily_triage).
+# Job template: "CVE remediation | Summarize daily check" (localhost inventory, ask for variables on launch).
+- name: CVE remediation | Summarize daily check
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    cve_remediation_daily_triage_step: daily_triage
+    # AO caps an approval message at 2,000 characters
+    cve_remediation_daily_message_limit: 1900
+  tasks:
+    - name: Summary | Read the inputs
+      block:
+        - name: Summary | Read the inputs as data
+          ansible.builtin.set_fact:
+            # AO may pass objects as JSON text; accept both
+            __cve_daily_find: >-
+              {{ cve_remediation_daily_find if cve_remediation_daily_find is mapping
+                 else (cve_remediation_daily_find | from_json) }}
+            __cve_daily_results: >-
+              {{ cve_remediation_daily_results if cve_remediation_daily_results is mapping
+                 else (cve_remediation_daily_results | from_json) }}
+      rescue:
+        - name: Summary | Read the inputs as Python-style text
+          ansible.builtin.set_fact:
+            __cve_daily_find: >-
+              {{ cve_remediation_daily_find if cve_remediation_daily_find is mapping
+                 else (cve_remediation_daily_find | from_yaml) }}
+            __cve_daily_results: >-
+              {{ cve_remediation_daily_results if cve_remediation_daily_results is mapping
+                 else (cve_remediation_daily_results | from_yaml) }}
+
+    - name: Summary | Pair each CVE with its triage decision
+      ansible.builtin.set_fact:
+        # agent output is {"content": {...}, ...}; the content is the triage JSON (route, hosts, advisories, ...)
+        __cve_daily_decisions: >-
+          {%- set decisions = [] -%}
+          {%- set triage = __cve_daily_results[cve_remediation_daily_triage_step ~ '.result'] | default([]) -%}
+          {%- for cve in __cve_daily_find.ao_new_cves | default([]) -%}
+          {%-   set result = triage[loop.index0] | default({}) -%}
+          {%-   set content = result.content if (result is mapping and 'content' in result) else result -%}
+          {%-   set content = content | from_json if content is string else content -%}
+          {%-   set _ = decisions.append(cve | combine({
+                  'route': content.route | default('unknown'),
+                  'limit': content.remediable_hosts_limit | default(''),
+                  'remediable_hosts': content.remediable_hosts | default([]),
+                  'vulnerable_hosts': content.vulnerable_hosts | default([]),
+                  'not_remediable_hosts': content.not_remediable_hosts | default([]),
+                  'packages': content.packages_to_update | default([]),
+                  'fix_advisories': content.advisories | default([]),
+                  'reasoning': content.reasoning | default('')})) -%}
+          {%- endfor -%}
+          {{ decisions }}
+
+    - name: Summary | Group the CVEs by decision
+      ansible.builtin.set_fact:
+        # a CVE is only fixed when the triage chose "remediate" and named hosts
+        __cve_daily_remediate: >-
+          {{ __cve_daily_decisions | selectattr('route', 'equalto', 'remediate') | selectattr('limit') | list }}
+        __cve_daily_no_fix: "{{ __cve_daily_decisions | selectattr('route', 'equalto', 'no_fix_available') | list }}"
+        __cve_daily_other: >-
+          {{ __cve_daily_decisions | rejectattr('route', 'in', ['remediate', 'no_fix_available']) | list
+             + (__cve_daily_decisions | selectattr('route', 'equalto', 'remediate') | rejectattr('limit') | list) }}
+
+    - name: Summary | Build the message lines
+      ansible.builtin.set_fact:
+        __cve_daily_lines_full: >-
+          {%- set lines = [] -%}
+          {%- for c in __cve_daily_remediate -%}
+          {%-   set _ = lines.append('- ' ~ c.cve_id ~ ' (' ~ c.severity ~ ', CVSS ' ~ c.cvss3_score ~ '): hosts ' ~ c.limit
+                  ~ '; ' ~ (c.fix_advisories | join(',')) ~ '; packages ' ~ (c.packages | join(','))) -%}
+          {%- endfor -%}
+          {{ lines }}
+        __cve_daily_lines_short: >-
+          {%- set lines = [] -%}
+          {%- for c in __cve_daily_remediate -%}
+          {%-   set _ = lines.append(c.cve_id ~ ' (' ~ (c.remediable_hosts | length) ~ ' host(s))') -%}
+          {%- endfor -%}
+          {{ lines }}
+        __cve_daily_footer: >-
+          {{ ('Vulnerable, no fix in Satellite yet: ' ~ (__cve_daily_no_fix | map(attribute='cve_id') | join(', ')) ~ '. ')
+             if __cve_daily_no_fix else '' }}{{ ('Not affected: ' ~ (__cve_daily_other | length) ~ ' CVE(s). ')
+             if __cve_daily_other else '' }}{{ ('Not processed (over the per-run cap): '
+             ~ (__cve_daily_find.ao_overflow_cves | join(', ')) ~ '. ') if __cve_daily_find.ao_overflow_cves | default([]) else '' }}
+
+    - name: Summary | Fit the message into the approval limit
+      ansible.builtin.set_fact:
+        __cve_daily_message: >-
+          {%- set header = 'Daily check of the Red Hat CVE database: ' ~ (__cve_daily_decisions | length)
+                ~ ' newly fixed CVE(s) (fixes released ' ~ (__cve_daily_find.ao_window_start | default('?')) ~ ' to '
+                ~ (__cve_daily_find.ao_window_end | default('?')) ~ '). Approving installs the fixes for ALL '
+                ~ (__cve_daily_remediate | length) ~ ' CVE(s) below from Satellite (dnf update-minimal --cve; hosts reboot'
+                ~ ' only if needed). Rejecting, or no decision within the window, changes nothing.' -%}
+          {%- set full = header ~ '\n' ~ (__cve_daily_lines_full | join('\n')) ~ '\n' ~ __cve_daily_footer -%}
+          {%- set short = header ~ '\nDetails in the "Summarize daily check" job output.\n'
+                ~ (__cve_daily_lines_short | join(', ')) ~ '\n' ~ __cve_daily_footer -%}
+          {%- if full | length <= cve_remediation_daily_message_limit | int -%}
+          {{ full }}
+          {%- else -%}
+          {{ short | truncate(cve_remediation_daily_message_limit | int, true, ' ... (see the job output)') }}
+          {%- endif -%}
+
+    - name: Summary | Report to Automation Orchestrator
+      ansible.builtin.set_stats:
+        aggregate: false
+        # one dict expression keeps the counts integers on ansible-core < 2.19 (AO compares them with numbers)
+        data: >-
+          {{ {'ao_remediate': __cve_daily_remediate,
+              'ao_remediate_count': __cve_daily_remediate | length,
+              'ao_no_fix_cves': __cve_daily_no_fix | map(attribute='cve_id') | list,
+              'ao_not_affected_cves': __cve_daily_other | map(attribute='cve_id') | list,
+              'ao_approval_message': __cve_daily_message} }}
+
+    - name: Summary | Show the result
+      ansible.builtin.debug:
+        msg: "{{ __cve_daily_message.split('\n') + ['Triage decisions:']
+                 + (__cve_daily_decisions | map(attribute='cve_id') | zip(__cve_daily_decisions | map(attribute='route'),
+                    __cve_daily_decisions | map(attribute='reasoning')) | map('join', ' | ') | list) }}"
+...

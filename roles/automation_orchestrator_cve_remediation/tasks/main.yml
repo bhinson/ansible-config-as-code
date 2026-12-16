@@ -30,6 +30,11 @@
           - "Automation Orchestrator: {{ __orchestrator_cve_url }}"
           - "Workflow '{{ automation_orchestrator_cve_remediation_workflow_name }}': {{ __orchestrator_cve_status }}"
           - "LLM model: {{ __orchestrator_cve_model.model_id }} (integration '{{ automation_orchestrator_cve_remediation_llm_integration_name }}')"
+          - >-
+            Daily check: {{ ('on (' ~ automation_orchestrator_cve_remediation_daily_check_cron ~ ' '
+            ~ automation_orchestrator_cve_remediation_daily_check_timezone ~ ', severities '
+            ~ automation_orchestrator_cve_remediation_daily_check_severities ~ ')') if __orchestrator_cve_daily_check | bool
+            else 'off (manual trigger only)' }}
   always:
     - name: Main | Remove the temporary certificate authority file
       ansible.builtin.file:

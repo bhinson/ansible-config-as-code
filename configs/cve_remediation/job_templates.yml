@@ -43,7 +43,8 @@ controller_templates__cve_remediation:
     # the AO URL, admin password and CA are given in the survey (AO anywhere, AAP-only inputs)
     credentials: "{{ site_cve_remediation_workflow_credentials }}"
     survey_enabled: true
-    survey_spec:
+    # shared with the Enable/Disable daily check job templates below (same inputs, so all three render the same workflow)
+    survey_spec: &cve_remediation_workflow_survey
       name: Automation Orchestrator CVE remediation workflow
       description: >-
         Inputs for automation_orchestrator_cve_remediation (the Automation Orchestrator URL, admin password and
@@ -119,6 +120,39 @@ controller_templates__cve_remediation:
           choices: ["true", "false"]
           required: true
           default: "true"
+        - question_name: Daily check time (cron)
+          question_description: >-
+            When the daily check runs, as a cron expression in the time zone below; applies while the daily check is on
+          variable: automation_orchestrator_cve_remediation_daily_check_cron
+          type: text
+          required: true
+          default: "0 6 * * *"
+        - question_name: Daily check time zone
+          question_description: IANA time zone name, for example America/New_York
+          variable: automation_orchestrator_cve_remediation_daily_check_timezone
+          type: text
+          required: true
+          default: "{{ site_cve_remediation_daily_check_timezone }}"
+        - question_name: Daily check CVE severities
+          question_description: CVE-level severities the daily check processes (comma-separated)
+          variable: automation_orchestrator_cve_remediation_daily_check_severities
+          type: text
+          required: true
+          default: critical
+        - question_name: Daily check maximum CVEs per run
+          question_description: Highest CVSS score first; the rest are listed in the run, not processed
+          variable: automation_orchestrator_cve_remediation_daily_check_max_cves
+          type: integer
+          min: 1
+          max: 100
+          required: true
+          default: 20
+        - question_name: Daily check host limit
+          question_description: Hosts or groups the daily check assesses; empty = all hosts in the assess job template's inventory
+          variable: automation_orchestrator_cve_remediation_daily_check_limit
+          type: text
+          required: false
+          default: "{{ site_cve_remediation_daily_check_limit }}"
         - question_name: Verify TLS certificates from this job
           question_description: The job's calls to the cluster API and Automation Orchestrator
           variable: automation_orchestrator_cve_remediation_validate_certs
@@ -126,4 +160,56 @@ controller_templates__cve_remediation:
           choices: ["true", "false"]
           required: true
           default: "true"
+
+  - name: CVE remediation | Find newly fixed CVEs
+    description: >-
+      Read-only. List the CVEs Red Hat fixed for RHEL in the last 24 hours with the wanted severity, for the CVE
+      remediation workflow's daily check (playbook cve_remediation_find_fixed.yml)
+    organization: "{{ site_organization }}"
+    project: Configuration as code - ansible-config-as-code
+    playbook: playbooks/cve_remediation_find_fixed.yml
+    inventory: Configuration as code - localhost
+    execution_environment: "{{ site_execution_environment }}"
+    ask_variables_on_launch: true
+
+  - name: CVE remediation | Summarize daily check
+    description: >-
+      Read-only. Turn the daily check's per-CVE triage results into one approval message and the list of CVEs to fix
+      (playbook cve_remediation_daily_summary.yml)
+    organization: "{{ site_organization }}"
+    project: Configuration as code - ansible-config-as-code
+    playbook: playbooks/cve_remediation_daily_summary.yml
+    inventory: Configuration as code - localhost
+    execution_environment: "{{ site_execution_environment }}"
+    ask_variables_on_launch: true
+
+  - name: Automation Orchestrator | Enable CVE remediation daily check
+    description: >-
+      Add the daily check (schedule trigger for newly fixed CVEs) to the CVE remediation workflow in Automation
+      Orchestrator and publish a new version (role automation_orchestrator_cve_remediation)
+    organization: "{{ site_organization }}"
+    project: Configuration as code - ansible-config-as-code
+    playbook: playbooks/automation_orchestrator_cve_remediation.yml
+    inventory: Configuration as code - localhost
+    execution_environment: "{{ site_execution_environment }}"
+    credentials: "{{ site_cve_remediation_workflow_credentials }}"
+    extra_vars:
+      automation_orchestrator_cve_remediation_daily_check: "true"
+    survey_enabled: true
+    survey_spec: *cve_remediation_workflow_survey
+
+  - name: Automation Orchestrator | Disable CVE remediation daily check
+    description: >-
+      Remove the daily check from the CVE remediation workflow in Automation Orchestrator (manual trigger only) and
+      publish a new version (role automation_orchestrator_cve_remediation)
+    organization: "{{ site_organization }}"
+    project: Configuration as code - ansible-config-as-code
+    playbook: playbooks/automation_orchestrator_cve_remediation.yml
+    inventory: Configuration as code - localhost
+    execution_environment: "{{ site_execution_environment }}"
+    credentials: "{{ site_cve_remediation_workflow_credentials }}"
+    extra_vars:
+      automation_orchestrator_cve_remediation_daily_check: "false"
+    survey_enabled: true
+    survey_spec: *cve_remediation_workflow_survey
 ...

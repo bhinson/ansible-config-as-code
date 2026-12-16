@@ -23,222 +23,410 @@ __automation_orchestrator_cve_remediation_approval_prompt: |
   Triage reasoning: ${triage.result.content.reasoning}
   Rejecting, or no decision within the window, stops the workflow without changes.
 
+# Prompts and response schemas shared by the manual path and the daily check (the daily check swaps the ${...}
+# expressions, see __automation_orchestrator_cve_remediation_daily_replacements).
+__automation_orchestrator_cve_remediation_triage_prompt: |
+  You are a Red Hat Enterprise Linux vulnerability triage assistant. Decide which hosts are vulnerable to
+  ${trigger.cve_id} and which of them can be fixed now from their Red Hat Satellite repositories.
+  Use only the data below. Never invent hosts, packages or advisories.
+
+  Red Hat CVE record (Red Hat security data API):
+  - Severity: ${cve_lookup.body.threat_severity}
+  - CVSS v3 base score: ${cve_lookup.body.cvss3.cvss3_base_score}
+  - Public date: ${cve_lookup.body.public_date}
+  - Description: ${cve_lookup.body.bugzilla.description}
+  - Fixed releases for the hosts' RHEL versions (advisory, fixed package): ${assess.artifacts.ao_cve_fixed_releases}
+  - Other states for those RHEL versions (affected, not affected, will not fix): ${assess.artifacts.ao_cve_product_states}
+
+  Host assessment from the job "Assess hosts":
+  - Source packages checked: ${assess.artifacts.ao_source_packages}
+  - Hosts (installed_packages = installed binaries built from those source packages; fixes_available = advisories
+    for this CVE that the host can install now from its repositories, which come from Satellite; fixes_installed =
+    advisories for this CVE already applied; rhel_major; registered_to = registration server):
+    ${assess.artifacts.ao_hosts}
+  - Unreachable hosts: ${assess.artifacts.ao_unreachable_hosts}
+
+  Rules:
+  1. A host is vulnerable if fixes_available is not empty, or if an installed package is older than the fixed
+     package listed for the host's RHEL major release.
+  2. A vulnerable host is remediable only if its fixes_available is not empty.
+  3. A host with no installed packages from the source packages, or with an empty fixes_available and the fixes in
+     fixes_installed, is not affected.
+  4. route is "remediate" if at least one host is remediable, "no_fix_available" if hosts are vulnerable but none
+     is remediable, otherwise "not_affected".
+  5. remediable_hosts_limit is the remediable host names joined with commas and no spaces ("" if none).
+  6. packages_to_update are the unique package names (without versions) in fixes_available on remediable hosts;
+     advisories are their unique advisory IDs.
+  7. reasoning is at most two sentences.
+  Return only JSON that matches the response schema.
+
+__automation_orchestrator_cve_remediation_triage_schema:
+  type: object
+  required: [route, severity, vulnerable_hosts, remediable_hosts, remediable_hosts_limit, reasoning]
+  properties:
+    route: {type: string, enum: [remediate, no_fix_available, not_affected]}
+    severity: {type: string}
+    cvss_score: {type: number}
+    vulnerable_hosts: {type: array, items: {type: string}}
+    remediable_hosts: {type: array, items: {type: string}}
+    remediable_hosts_limit: {type: string}
+    not_remediable_hosts: {type: array, items: {type: string}}
+    not_affected_hosts: {type: array, items: {type: string}}
+    advisories: {type: array, items: {type: string}}
+    packages_to_update: {type: array, items: {type: string}}
+    reasoning: {type: string, maxLength: 400}
+
+__automation_orchestrator_cve_remediation_report_prompt: |
+  Write a short remediation report for ${trigger.cve_id} (Red Hat severity ${cve_lookup.body.threat_severity}).
+  Results from the job "Apply the fix" (fixes_before = pending fixes before the update; fixes_still_pending =
+  pending fixes after it; updated; reboot_needed; rebooted): ${apply.artifacts.ao_results}
+  Remediated hosts: ${apply.artifacts.ao_remediated_hosts}
+  Still vulnerable hosts: ${apply.artifacts.ao_still_vulnerable_hosts}
+  Rebooted hosts: ${apply.artifacts.ao_rebooted_hosts}
+  Failed or unreachable hosts: ${apply.artifacts.ao_failed_hosts}
+  Hosts the triage step could not remediate: ${triage.result.content.not_remediable_hosts}
+  status is "remediated" when every targeted host is remediated, "partially_remediated" when some are,
+  otherwise "failed". Use only this data. Return only JSON that matches the response schema.
+
+__automation_orchestrator_cve_remediation_report_schema:
+  type: object
+  required: [status, summary]
+  properties:
+    status: {type: string, enum: [remediated, partially_remediated, failed]}
+    summary: {type: string}
+    remediated_hosts: {type: array, items: {type: string}}
+    still_vulnerable_hosts: {type: array, items: {type: string}}
+    rebooted_hosts: {type: array, items: {type: string}}
+    follow_up: {type: array, items: {type: string}}
+
+# --- manual path (start form) ---
+__automation_orchestrator_cve_remediation_manual_triggers:
+  - id: start
+    name: Enter a CVE
+    type: manual_trigger
+    position: {x: 0, y: 300}
+    parameters:
+      input_schema:
+        $schema: http://json-schema.org/draft-07/schema#
+        type: object
+        required: [cve_id]
+        properties:
+          cve_id:
+            type: string
+            title: CVE ID
+            description: For example CVE-2024-6387
+            pattern: "^CVE-[0-9]{4}-[0-9]{4,}$"
+          limit:
+            type: string
+            title: Host limit (optional)
+            description: Hosts or groups in the job template's inventory to check; empty = all hosts
+            default: ""
+
+__automation_orchestrator_cve_remediation_manual_nodes:
+  - id: cve_lookup
+    name: Look up the CVE in the Red Hat CVE database
+    type: http_request
+    position: {x: 330, y: 274}
+    parameters:
+      method: GET
+      url: "{{ automation_orchestrator_cve_remediation_security_data_url }}/cve/${trigger.cve_id}.json"
+      headers: {Accept: application/json}
+
+  - id: assess
+    name: Assess hosts (installed packages, fixes available from Satellite)
+    type: aap_job_template
+    position: {x: 716, y: 223}
+    parameters: >-
+      {{ __automation_orchestrator_cve_remediation_job_template_common | combine({
+           'job_template_name': automation_orchestrator_cve_remediation_assess_job_template,
+           'limit': '${trigger.limit}',
+           'extra_vars': {'cve_id': '${trigger.cve_id}'}}) }}
+
+  - id: triage
+    name: "[AI] Decide which hosts are vulnerable and fixable"
+    type: agentic
+    position: {x: 1044, y: 326}
+    parameters:
+      llm_model_id: "{{ __orchestrator_cve_model.id }}"
+      # runtime LLM credential (AO configure guide: workflow credentials are set on the node, not the integration)
+      credential_id: "{{ __orchestrator_cve_llm_credential_id }}"
+      tool_selection_strategy: NONE
+      prompt: "{{ __automation_orchestrator_cve_remediation_triage_prompt }}"
+      response_schema: "{{ __automation_orchestrator_cve_remediation_triage_schema }}"
+
+  - id: route
+    name: Route on the triage decision
+    type: switch
+    position: {x: 1499, y: 216}
+    parameters:
+      cases:
+        - port: case_0
+          label: Fix available - ask for approval
+          condition: ${triage.result.content.route} == "remediate"
+        - port: case_1
+          label: Vulnerable, no fix in Satellite - report
+          condition: ${triage.result.content.route} == "no_fix_available"
+      default_port: default
+
+  - id: approve
+    name: Approve installing the fix
+    type: approval
+    position: {x: 1863, y: 73}
+    # built as one dict expression so decision_window stays an integer on ansible-core < 2.19
+    parameters: >-
+      {{ {'approver_groups': __orchestrator_cve_approver_groups,
+          'approver_users': __orchestrator_cve_approver_users,
+          'decision_window': automation_orchestrator_cve_remediation_decision_window | int,
+          'prompt': __automation_orchestrator_cve_remediation_approval_prompt} }}
+
+  - id: apply
+    name: Apply the fix from Satellite and verify
+    type: aap_job_template
+    position: {x: 2245, y: 4}
+    parameters: >-
+      {{ __automation_orchestrator_cve_remediation_job_template_common | combine({
+           'job_template_name': automation_orchestrator_cve_remediation_apply_job_template,
+           'limit': '${triage.result.content.remediable_hosts_limit}',
+           'extra_vars': {'cve_id': '${trigger.cve_id}',
+                          'cve_remediation_reboot': automation_orchestrator_cve_remediation_reboot | bool}}) }}
+
+  - id: report
+    name: "[AI] Remediation report"
+    type: agentic
+    position: {x: 2672, y: 148}
+    parameters:
+      llm_model_id: "{{ __orchestrator_cve_model.id }}"
+      # runtime LLM credential (AO configure guide: workflow credentials are set on the node, not the integration)
+      credential_id: "{{ __orchestrator_cve_llm_credential_id }}"
+      tool_selection_strategy: NONE
+      prompt: "{{ __automation_orchestrator_cve_remediation_report_prompt }}"
+      response_schema: "{{ __automation_orchestrator_cve_remediation_report_schema }}"
+
+  - id: no_fix_report
+    name: "[AI] No fix available report"
+    type: agentic
+    position: {x: 1958, y: 452}
+    parameters:
+      llm_model_id: "{{ __orchestrator_cve_model.id }}"
+      # runtime LLM credential (AO configure guide: workflow credentials are set on the node, not the integration)
+      credential_id: "{{ __orchestrator_cve_llm_credential_id }}"
+      tool_selection_strategy: NONE
+      prompt: |
+        Hosts are vulnerable to ${trigger.cve_id} (Red Hat severity ${cve_lookup.body.threat_severity}) but no fix is
+        installable from their Satellite repositories.
+        Vulnerable hosts: ${triage.result.content.vulnerable_hosts}
+        Triage reasoning: ${triage.result.content.reasoning}
+        Host assessment: ${assess.artifacts.ao_hosts}
+        Red Hat fixed releases for these RHEL versions: ${assess.artifacts.ao_cve_fixed_releases}
+        Red Hat product states for these RHEL versions: ${assess.artifacts.ao_cve_product_states}
+        Red Hat mitigation: ${assess.artifacts.ao_cve_mitigation}
+        Red Hat statement: ${assess.artifacts.ao_cve_statement}
+        Explain the likely cause for each host (for example: Red Hat has not released a fix for its RHEL version, the
+        fixing advisory is not in the host's Satellite content view yet, or the host is not registered to Satellite)
+        and recommend next steps, including any Red Hat mitigation. Use only this data. Return only JSON that matches
+        the response schema.
+      response_schema:
+        type: object
+        required: [summary, recommended_actions]
+        properties:
+          summary: {type: string}
+          hosts:
+            type: array
+            items:
+              type: object
+              properties:
+                host: {type: string}
+                likely_cause: {type: string}
+          recommended_actions: {type: array, items: {type: string}}
+
+__automation_orchestrator_cve_remediation_manual_edges:
+  - {from: start, to: cve_lookup}
+  - {from: cve_lookup, to: assess}
+  - {from: assess, to: triage}
+  - {from: triage, to: route}
+  - {from: route, to: approve, from_port: case_0}
+  - {from: route, to: no_fix_report, from_port: case_1}
+  - {from: approve, to: apply, from_port: approved}
+  - {from: apply, to: report}
+
+# --- daily check (schedule trigger; only when __orchestrator_cve_daily_check is true) ---
+# schedule -> find newly fixed CVEs (job) -> any? -> loop 1 per CVE: assess -> triage -> summary (job: approval
+# message + CVEs to fix) -> anything to fix? -> one approval for the batch -> loop 2 per CVE: apply -> report.
+# Loop ports (AO 2026.8, verified): body edge from_port iterate, the body's last step back with to_port iterate, exit
+# edge from_port complete. No approval inside a loop: iterations run one at a time. Known design choice: no catch-up,
+# see the README.
+# ${...} swaps that turn the manual path's prompts into the daily check's (loop item fields come from the find job's
+# ao_new_cves in loop 1 and the summary job's ao_remediate in loop 2)
+__automation_orchestrator_cve_remediation_daily_triage_replacements:
+  - ["${trigger.cve_id}", "${loop.item.cve_id}"]
+  - ["${cve_lookup.body.threat_severity}", "${loop.item.severity}"]
+  - ["${cve_lookup.body.cvss3.cvss3_base_score}", "${loop.item.cvss3_score}"]
+  - ["${cve_lookup.body.public_date}", "${loop.item.public_date}"]
+  - ["${cve_lookup.body.bugzilla.description}", "${loop.item.description}"]
+  - ["${assess.", "${daily_assess."]
+__automation_orchestrator_cve_remediation_daily_report_replacements:
+  - ["${trigger.cve_id}", "${loop.item.cve_id}"]
+  - ["${cve_lookup.body.threat_severity}", "${loop.item.severity}"]
+  - ["${apply.", "${daily_apply."]
+  - ["${triage.result.content.not_remediable_hosts}", "${loop.item.not_remediable_hosts}"]
+
+__automation_orchestrator_cve_remediation_daily_triage_prompt: >-
+  {%- set ns = namespace(text=__automation_orchestrator_cve_remediation_triage_prompt) -%}
+  {%- for pair in __automation_orchestrator_cve_remediation_daily_triage_replacements -%}
+  {%-   set ns.text = ns.text | replace(pair[0], pair[1]) -%}
+  {%- endfor -%}
+  {{ ns.text }}
+__automation_orchestrator_cve_remediation_daily_report_prompt: >-
+  {%- set ns = namespace(text=__automation_orchestrator_cve_remediation_report_prompt) -%}
+  {%- for pair in __automation_orchestrator_cve_remediation_daily_report_replacements -%}
+  {%-   set ns.text = ns.text | replace(pair[0], pair[1]) -%}
+  {%- endfor -%}
+  {{ ns.text }}
+
+__automation_orchestrator_cve_remediation_daily_triggers:
+  - id: daily
+    name: Daily check for newly fixed CVEs
+    type: scheduled_trigger
+    position: {x: 0, y: 760}
+    parameters:
+      schedule_type: cron
+      cron: "{{ automation_orchestrator_cve_remediation_daily_check_cron }}"
+      timezone: "{{ automation_orchestrator_cve_remediation_daily_check_timezone }}"
+      missed_schedule_policy: skip
+
+__automation_orchestrator_cve_remediation_daily_nodes:
+  - id: daily_find
+    name: Find CVEs Red Hat fixed in the last 24 hours
+    type: aap_job_template
+    position: {x: 330, y: 760}
+    parameters: >-
+      {{ __automation_orchestrator_cve_remediation_job_template_common | combine({
+           'job_template_name': automation_orchestrator_cve_remediation_find_job_template,
+           'extra_vars': {'cve_remediation_find_severities': automation_orchestrator_cve_remediation_daily_check_severities,
+                          'cve_remediation_find_max_cves': automation_orchestrator_cve_remediation_daily_check_max_cves | int}}) }}
+
+  - id: daily_any
+    name: Any newly fixed CVEs?
+    type: condition
+    position: {x: 660, y: 760}
+    parameters:
+      condition: ${daily_find.artifacts.ao_new_cve_count} > 0
+
+  - id: daily_assess_loop
+    name: For each CVE
+    type: loop
+    position: {x: 960, y: 760}
+    parameters: >-
+      {{ {'type': 'for_each',
+          'items': '${daily_find.artifacts.ao_new_cves}',
+          'max_iterations': automation_orchestrator_cve_remediation_daily_check_max_cves | int} }}
+
+  - id: daily_assess
+    name: Assess hosts (installed packages, fixes available from Satellite)
+    type: aap_job_template
+    position: {x: 1260, y: 900}
+    parameters: >-
+      {{ __automation_orchestrator_cve_remediation_job_template_common | combine({
+           'job_template_name': automation_orchestrator_cve_remediation_assess_job_template,
+           'limit': automation_orchestrator_cve_remediation_daily_check_limit,
+           'extra_vars': {'cve_id': '${loop.item.cve_id}'}}) }}
+
+  - id: daily_triage
+    name: "[AI] Decide which hosts are vulnerable and fixable"
+    type: agentic
+    position: {x: 1590, y: 900}
+    parameters:
+      llm_model_id: "{{ __orchestrator_cve_model.id }}"
+      credential_id: "{{ __orchestrator_cve_llm_credential_id }}"
+      tool_selection_strategy: NONE
+      prompt: "{{ __automation_orchestrator_cve_remediation_daily_triage_prompt }}"
+      response_schema: "{{ __automation_orchestrator_cve_remediation_triage_schema }}"
+
+  - id: daily_summary
+    name: Summarize the decisions for approval
+    type: aap_job_template
+    position: {x: 1300, y: 640}
+    parameters: >-
+      {{ __automation_orchestrator_cve_remediation_job_template_common | combine({
+           'job_template_name': automation_orchestrator_cve_remediation_summary_job_template,
+           'extra_vars': {'cve_remediation_daily_find': '${daily_find.artifacts}',
+                          'cve_remediation_daily_results': '${daily_assess_loop.iteration_results}',
+                          'cve_remediation_daily_triage_step': 'daily_triage'}}) }}
+
+  - id: daily_fix_needed
+    name: Anything to fix?
+    type: condition
+    position: {x: 1630, y: 640}
+    parameters:
+      condition: ${daily_summary.artifacts.ao_remediate_count} > 0
+
+  - id: daily_approve
+    name: Approve installing the fixes
+    type: approval
+    position: {x: 1960, y: 640}
+    parameters: >-
+      {{ {'approver_groups': __orchestrator_cve_approver_groups,
+          'approver_users': __orchestrator_cve_approver_users,
+          'decision_window': automation_orchestrator_cve_remediation_decision_window | int,
+          'prompt': '${daily_summary.artifacts.ao_approval_message}'} }}
+
+  - id: daily_fix_loop
+    name: For each CVE to fix
+    type: loop
+    position: {x: 2290, y: 640}
+    parameters: >-
+      {{ {'type': 'for_each',
+          'items': '${daily_summary.artifacts.ao_remediate}',
+          'max_iterations': automation_orchestrator_cve_remediation_daily_check_max_cves | int} }}
+
+  - id: daily_apply
+    name: Apply the fix from Satellite and verify
+    type: aap_job_template
+    position: {x: 2590, y: 780}
+    parameters: >-
+      {{ __automation_orchestrator_cve_remediation_job_template_common | combine({
+           'job_template_name': automation_orchestrator_cve_remediation_apply_job_template,
+           'limit': '${loop.item.limit}',
+           'extra_vars': {'cve_id': '${loop.item.cve_id}',
+                          'cve_remediation_reboot': automation_orchestrator_cve_remediation_reboot | bool}}) }}
+
+  - id: daily_report
+    name: "[AI] Remediation report"
+    type: agentic
+    position: {x: 2920, y: 780}
+    parameters:
+      llm_model_id: "{{ __orchestrator_cve_model.id }}"
+      credential_id: "{{ __orchestrator_cve_llm_credential_id }}"
+      tool_selection_strategy: NONE
+      prompt: "{{ __automation_orchestrator_cve_remediation_daily_report_prompt }}"
+      response_schema: "{{ __automation_orchestrator_cve_remediation_report_schema }}"
+
+__automation_orchestrator_cve_remediation_daily_edges:
+  - {from: daily, to: daily_find}
+  - {from: daily_find, to: daily_any}
+  - {from: daily_any, to: daily_assess_loop, from_port: "true"}
+  - {from: daily_assess_loop, to: daily_assess, from_port: iterate}
+  - {from: daily_assess, to: daily_triage}
+  - {from: daily_triage, to: daily_assess_loop, to_port: iterate}
+  - {from: daily_assess_loop, to: daily_summary, from_port: complete}
+  - {from: daily_summary, to: daily_fix_needed}
+  - {from: daily_fix_needed, to: daily_approve, from_port: "true"}
+  - {from: daily_approve, to: daily_fix_loop, from_port: approved}
+  - {from: daily_fix_loop, to: daily_apply, from_port: iterate}
+  - {from: daily_apply, to: daily_report}
+  - {from: daily_report, to: daily_fix_loop, to_port: iterate}
+
 __automation_orchestrator_cve_remediation_definition:
   schema_version: "2.0.0"
   name: "{{ automation_orchestrator_cve_remediation_workflow_name }}"
   description: "{{ automation_orchestrator_cve_remediation_workflow_description }}"
-  triggers:
-    - id: start
-      name: Enter a CVE
-      type: manual_trigger
-      position: {x: 0, y: 300}
-      parameters:
-        input_schema:
-          $schema: http://json-schema.org/draft-07/schema#
-          type: object
-          required: [cve_id]
-          properties:
-            cve_id:
-              type: string
-              title: CVE ID
-              description: For example CVE-2024-6387
-              pattern: "^CVE-[0-9]{4}-[0-9]{4,}$"
-            limit:
-              type: string
-              title: Host limit (optional)
-              description: Hosts or groups in the job template's inventory to check; empty = all hosts
-              default: ""
-
-  nodes:
-    - id: cve_lookup
-      name: Look up the CVE in the Red Hat CVE database
-      type: http_request
-      position: {x: 330, y: 274}
-      parameters:
-        method: GET
-        url: "{{ automation_orchestrator_cve_remediation_security_data_url }}/cve/${trigger.cve_id}.json"
-        headers: {Accept: application/json}
-
-    - id: assess
-      name: Assess hosts (installed packages, fixes available from Satellite)
-      type: aap_job_template
-      position: {x: 716, y: 223}
-      parameters: >-
-        {{ __automation_orchestrator_cve_remediation_job_template_common | combine({
-             'job_template_name': automation_orchestrator_cve_remediation_assess_job_template,
-             'limit': '${trigger.limit}',
-             'extra_vars': {'cve_id': '${trigger.cve_id}'}}) }}
-
-    - id: triage
-      name: "[AI] Decide which hosts are vulnerable and fixable"
-      type: agentic
-      position: {x: 1044, y: 326}
-      parameters:
-        llm_model_id: "{{ __orchestrator_cve_model.id }}"
-        # runtime LLM credential (AO configure guide: workflow credentials are set on the node, not the integration)
-        credential_id: "{{ __orchestrator_cve_llm_credential_id }}"
-        tool_selection_strategy: NONE
-        prompt: |
-          You are a Red Hat Enterprise Linux vulnerability triage assistant. Decide which hosts are vulnerable to
-          ${trigger.cve_id} and which of them can be fixed now from their Red Hat Satellite repositories.
-          Use only the data below. Never invent hosts, packages or advisories.
-
-          Red Hat CVE record (Red Hat security data API):
-          - Severity: ${cve_lookup.body.threat_severity}
-          - CVSS v3 base score: ${cve_lookup.body.cvss3.cvss3_base_score}
-          - Public date: ${cve_lookup.body.public_date}
-          - Description: ${cve_lookup.body.bugzilla.description}
-          - Fixed releases for the hosts' RHEL versions (advisory, fixed package): ${assess.artifacts.ao_cve_fixed_releases}
-          - Other states for those RHEL versions (affected, not affected, will not fix): ${assess.artifacts.ao_cve_product_states}
-
-          Host assessment from the job "Assess hosts":
-          - Source packages checked: ${assess.artifacts.ao_source_packages}
-          - Hosts (installed_packages = installed binaries built from those source packages; fixes_available = advisories
-            for this CVE that the host can install now from its repositories, which come from Satellite; fixes_installed =
-            advisories for this CVE already applied; rhel_major; registered_to = registration server):
-            ${assess.artifacts.ao_hosts}
-          - Unreachable hosts: ${assess.artifacts.ao_unreachable_hosts}
-
-          Rules:
-          1. A host is vulnerable if fixes_available is not empty, or if an installed package is older than the fixed
-             package listed for the host's RHEL major release.
-          2. A vulnerable host is remediable only if its fixes_available is not empty.
-          3. A host with no installed packages from the source packages, or with an empty fixes_available and the fixes in
-             fixes_installed, is not affected.
-          4. route is "remediate" if at least one host is remediable, "no_fix_available" if hosts are vulnerable but none
-             is remediable, otherwise "not_affected".
-          5. remediable_hosts_limit is the remediable host names joined with commas and no spaces ("" if none).
-          6. packages_to_update are the unique package names (without versions) in fixes_available on remediable hosts;
-             advisories are their unique advisory IDs.
-          7. reasoning is at most two sentences.
-          Return only JSON that matches the response schema.
-        response_schema:
-          type: object
-          required: [route, severity, vulnerable_hosts, remediable_hosts, remediable_hosts_limit, reasoning]
-          properties:
-            route: {type: string, enum: [remediate, no_fix_available, not_affected]}
-            severity: {type: string}
-            cvss_score: {type: number}
-            vulnerable_hosts: {type: array, items: {type: string}}
-            remediable_hosts: {type: array, items: {type: string}}
-            remediable_hosts_limit: {type: string}
-            not_remediable_hosts: {type: array, items: {type: string}}
-            not_affected_hosts: {type: array, items: {type: string}}
-            advisories: {type: array, items: {type: string}}
-            packages_to_update: {type: array, items: {type: string}}
-            reasoning: {type: string, maxLength: 400}
-
-    - id: route
-      name: Route on the triage decision
-      type: switch
-      position: {x: 1499, y: 216}
-      parameters:
-        cases:
-          - port: case_0
-            label: Fix available - ask for approval
-            condition: ${triage.result.content.route} == "remediate"
-          - port: case_1
-            label: Vulnerable, no fix in Satellite - report
-            condition: ${triage.result.content.route} == "no_fix_available"
-        default_port: default
-
-    - id: approve
-      name: Approve installing the fix
-      type: approval
-      position: {x: 1863, y: 73}
-      # built as one dict expression so decision_window stays an integer on ansible-core < 2.19
-      parameters: >-
-        {{ {'approver_groups': __orchestrator_cve_approver_groups,
-            'approver_users': __orchestrator_cve_approver_users,
-            'decision_window': automation_orchestrator_cve_remediation_decision_window | int,
-            'prompt': __automation_orchestrator_cve_remediation_approval_prompt} }}
-
-    - id: apply
-      name: Apply the fix from Satellite and verify
-      type: aap_job_template
-      position: {x: 2245, y: 4}
-      parameters: >-
-        {{ __automation_orchestrator_cve_remediation_job_template_common | combine({
-             'job_template_name': automation_orchestrator_cve_remediation_apply_job_template,
-             'limit': '${triage.result.content.remediable_hosts_limit}',
-             'extra_vars': {'cve_id': '${trigger.cve_id}',
-                            'cve_remediation_reboot': automation_orchestrator_cve_remediation_reboot | bool}}) }}
-
-    - id: report
-      name: "[AI] Remediation report"
-      type: agentic
-      position: {x: 2672, y: 148}
-      parameters:
-        llm_model_id: "{{ __orchestrator_cve_model.id }}"
-        # runtime LLM credential (AO configure guide: workflow credentials are set on the node, not the integration)
-        credential_id: "{{ __orchestrator_cve_llm_credential_id }}"
-        tool_selection_strategy: NONE
-        prompt: |
-          Write a short remediation report for ${trigger.cve_id} (Red Hat severity ${cve_lookup.body.threat_severity}).
-          Results from the job "Apply the fix" (fixes_before = pending fixes before the update; fixes_still_pending =
-          pending fixes after it; updated; reboot_needed; rebooted): ${apply.artifacts.ao_results}
-          Remediated hosts: ${apply.artifacts.ao_remediated_hosts}
-          Still vulnerable hosts: ${apply.artifacts.ao_still_vulnerable_hosts}
-          Rebooted hosts: ${apply.artifacts.ao_rebooted_hosts}
-          Failed or unreachable hosts: ${apply.artifacts.ao_failed_hosts}
-          Hosts the triage step could not remediate: ${triage.result.content.not_remediable_hosts}
-          status is "remediated" when every targeted host is remediated, "partially_remediated" when some are,
-          otherwise "failed". Use only this data. Return only JSON that matches the response schema.
-        response_schema:
-          type: object
-          required: [status, summary]
-          properties:
-            status: {type: string, enum: [remediated, partially_remediated, failed]}
-            summary: {type: string}
-            remediated_hosts: {type: array, items: {type: string}}
-            still_vulnerable_hosts: {type: array, items: {type: string}}
-            rebooted_hosts: {type: array, items: {type: string}}
-            follow_up: {type: array, items: {type: string}}
-
-    - id: no_fix_report
-      name: "[AI] No fix available report"
-      type: agentic
-      position: {x: 1958, y: 452}
-      parameters:
-        llm_model_id: "{{ __orchestrator_cve_model.id }}"
-        # runtime LLM credential (AO configure guide: workflow credentials are set on the node, not the integration)
-        credential_id: "{{ __orchestrator_cve_llm_credential_id }}"
-        tool_selection_strategy: NONE
-        prompt: |
-          Hosts are vulnerable to ${trigger.cve_id} (Red Hat severity ${cve_lookup.body.threat_severity}) but no fix is
-          installable from their Satellite repositories.
-          Vulnerable hosts: ${triage.result.content.vulnerable_hosts}
-          Triage reasoning: ${triage.result.content.reasoning}
-          Host assessment: ${assess.artifacts.ao_hosts}
-          Red Hat fixed releases for these RHEL versions: ${assess.artifacts.ao_cve_fixed_releases}
-          Red Hat product states for these RHEL versions: ${assess.artifacts.ao_cve_product_states}
-          Red Hat mitigation: ${assess.artifacts.ao_cve_mitigation}
-          Red Hat statement: ${assess.artifacts.ao_cve_statement}
-          Explain the likely cause for each host (for example: Red Hat has not released a fix for its RHEL version, the
-          fixing advisory is not in the host's Satellite content view yet, or the host is not registered to Satellite)
-          and recommend next steps, including any Red Hat mitigation. Use only this data. Return only JSON that matches
-          the response schema.
-        response_schema:
-          type: object
-          required: [summary, recommended_actions]
-          properties:
-            summary: {type: string}
-            hosts:
-              type: array
-              items:
-                type: object
-                properties:
-                  host: {type: string}
-                  likely_cause: {type: string}
-            recommended_actions: {type: array, items: {type: string}}
-
-  edges:
-    - {from: start, to: cve_lookup}
-    - {from: cve_lookup, to: assess}
-    - {from: assess, to: triage}
-    - {from: triage, to: route}
-    - {from: route, to: approve, from_port: case_0}
-    - {from: route, to: no_fix_report, from_port: case_1}
-    - {from: approve, to: apply, from_port: approved}
-    - {from: apply, to: report}
+  triggers: >-
+    {{ __automation_orchestrator_cve_remediation_manual_triggers
+       + (__automation_orchestrator_cve_remediation_daily_triggers if __orchestrator_cve_daily_check | bool else []) }}
+  nodes: >-
+    {{ __automation_orchestrator_cve_remediation_manual_nodes
+       + (__automation_orchestrator_cve_remediation_daily_nodes if __orchestrator_cve_daily_check | bool else []) }}
+  edges: >-
+    {{ __automation_orchestrator_cve_remediation_manual_edges
+       + (__automation_orchestrator_cve_remediation_daily_edges if __orchestrator_cve_daily_check | bool else []) }}
 ...

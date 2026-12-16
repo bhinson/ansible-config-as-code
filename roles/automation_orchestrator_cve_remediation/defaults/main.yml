@@ -5,6 +5,7 @@
 # job templates below (configs/cve_remediation/job_templates.yml).
 # Workflow: manual start form (CVE ID, optional host limit) -> Red Hat CVE lookup -> assess hosts (job template) ->
 # LLM triage -> route -> human approval -> apply the fix from Satellite (job template) -> LLM report.
+# Optional daily check: schedule -> find newly fixed CVEs -> per CVE assess + triage -> one approval -> per CVE fix.
 
 # --- where AO runs ---
 automation_orchestrator_cve_remediation_namespace: automation-orchestrator
@@ -52,6 +53,24 @@ automation_orchestrator_cve_remediation_approver_groups: [admins]
 automation_orchestrator_cve_remediation_approver_users: []
 # Seconds before the request expires (the workflow then stops without changes)
 automation_orchestrator_cve_remediation_decision_window: 86400
+
+# --- daily check (schedule trigger for CVEs Red Hat newly fixed) ---
+# "true" adds the daily check to the workflow, "false" removes it (manual trigger only), "" keeps what the workflow in
+# AO has now, so re-running the configure job template doesn't switch it. Every change publishes a new version.
+# Known design choice: no catch-up. CVEs fixed while the daily check is off are not picked up later (README).
+automation_orchestrator_cve_remediation_daily_check: ""
+# When the check runs (cron expression, in the time zone below)
+automation_orchestrator_cve_remediation_daily_check_cron: "0 6 * * *"
+# IANA time zone name, for example America/New_York
+automation_orchestrator_cve_remediation_daily_check_timezone: UTC
+# CVE-level severities to process (comma-separated): critical, important, moderate, low
+automation_orchestrator_cve_remediation_daily_check_severities: critical
+# At most this many CVEs per run (highest CVSS score first); the rest are listed, not processed
+automation_orchestrator_cve_remediation_daily_check_max_cves: 20
+# Hosts or groups the daily check assesses; empty = all hosts in the assess job template's inventory
+automation_orchestrator_cve_remediation_daily_check_limit: ""
+automation_orchestrator_cve_remediation_find_job_template: CVE remediation | Find newly fixed CVEs
+automation_orchestrator_cve_remediation_summary_job_template: CVE remediation | Summarize daily check
 
 # --- Red Hat security data API (CVE lookup step) ---
 automation_orchestrator_cve_remediation_security_data_url: https://access.redhat.com/hydra/rest/securitydata

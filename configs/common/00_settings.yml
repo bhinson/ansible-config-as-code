@@ -54,6 +54,11 @@ site_machine_credential: Linux hosts
 # discover AO on the same cluster; use [] when AO runs elsewhere and give its URL, admin password and CA in the survey.
 site_cve_remediation_workflow_credentials:
   - Configuration as code - OpenShift API
+# Daily check of the CVE remediation workflow (optional schedule trigger, switched on and off with the job templates
+# "Automation Orchestrator | Enable/Disable CVE remediation daily check"): time zone of the schedule (IANA name) and
+# the hosts it assesses (empty = all hosts in the assess job template's inventory).
+site_cve_remediation_daily_check_timezone: UTC
+site_cve_remediation_daily_check_limit: ""
 # Hosts for the "CVE remediation - sample hosts" inventory (RHEL, registered to Satellite, reachable over SSH).
 site_cve_remediation_sample_hosts:
   - name: rhel9.example.com

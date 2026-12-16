@@ -1,0 +1,126 @@
+---
+# CVE remediation, daily check step 1 (read-only, localhost): find the CVEs Red Hat newly fixed for RHEL and report
+# them to Automation Orchestrator (AO) with set_stats, so the workflow's daily check loops over them.
+#  1. Red Hat security data API, CSAF advisory list: advisories released in the window (default: the last 24 hours)
+#     that ship RHEL 8/9/10 packages.
+#  2. Their CVEs, kept only when the CVE itself has one of the wanted severities (default: critical); an advisory's
+#     severity is its highest CVE, so filtering advisories by severity would pull in many lower CVEs.
+#  3. Sorted by CVSS v3 score (highest first) and capped; the overflow is reported, not processed.
+# Known design choice: no state is kept. CVEs fixed while the daily check is disabled (or on a day this job fails) are
+# not picked up later; run them through the workflow's manual trigger.
+# Inputs (extra vars from the AO workflow, all optional): cve_remediation_find_window_hours,
+# cve_remediation_find_severities (comma-separated), cve_remediation_find_max_cves.
+# Job template: "CVE remediation | Find newly fixed CVEs" (localhost inventory, ask for variables on launch).
+- name: CVE remediation | Find newly fixed CVEs
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    cve_remediation_security_data_url: https://access.redhat.com/hydra/rest/securitydata
+    cve_remediation_validate_certs: true
+    cve_remediation_find_window_hours: 24
+    cve_remediation_find_severities: critical
+    cve_remediation_find_max_cves: 20
+    # released package names that count as RHEL 8/9/10 (dist tags such as .el9_4. and module builds such as +el8.10.0+)
+    cve_remediation_find_package_pattern: '[.+]el(8|9|10)[._+]'
+    # the API pages its results; one page this big covers far more than a day of advisories
+    cve_remediation_find_page_size: 1000
+  tasks:
+    - name: Find | Work out the time window
+      ansible.builtin.set_fact:
+        __cve_find_window_start: >-
+          {{ '%Y-%m-%dT%H:%M:%SZ' | strftime(now().timestamp() - (cve_remediation_find_window_hours | int) * 3600, utc=true) }}
+        __cve_find_window_end: "{{ '%Y-%m-%dT%H:%M:%SZ' | strftime(now().timestamp(), utc=true) }}"
+        __cve_find_severities: >-
+          {{ (cve_remediation_find_severities.split(',') if cve_remediation_find_severities is string
+              else cve_remediation_find_severities) | map('trim') | map('lower') | select | list }}
+
+    - name: Find | Query the CSAF advisory list
+      ansible.builtin.uri:
+        url: >-
+          {{ cve_remediation_security_data_url }}/csaf.json?after={{ __cve_find_window_start[:10] }}&per_page={{
+          cve_remediation_find_page_size }}
+        validate_certs: "{{ cve_remediation_validate_certs | bool }}"
+        return_content: true
+        headers: {Accept: application/json}
+      register: __cve_find_advisories
+      check_mode: false
+
+    - name: Find | Warn when the advisory list filled a whole page
+      ansible.builtin.debug:
+        msg: >-
+          The advisory list returned {{ cve_remediation_find_page_size }} entries, the page size; later advisories in
+          the window may be missing. Raise cve_remediation_find_page_size.
+      when: __cve_find_advisories.json | length >= cve_remediation_find_page_size | int
+
+    - name: Find | Map the CVEs fixed for RHEL in the window to their advisories
+      ansible.builtin.set_fact:
+        # {"CVE-...": ["RHSA-...", ...]} for advisories released in the window that ship RHEL 8/9/10 packages
+        __cve_find_fixed: >-
+          {%- set fixed = {} -%}
+          {%- for advisory in __cve_find_advisories.json
+             if advisory.released_on >= __cve_find_window_start
+             and advisory.released_packages | default([]) | select('search', cve_remediation_find_package_pattern) | list | length > 0 -%}
+          {%-   for cve in advisory.CVEs | default([]) -%}
+          {%-     set _ = fixed.update({cve: (fixed.get(cve, []) + [advisory.RHSA]) | unique}) -%}
+          {%-   endfor -%}
+          {%- endfor -%}
+          {{ fixed }}
+
+    - name: Find | Look up the severity of those CVEs
+      ansible.builtin.uri:
+        url: >-
+          {{ cve_remediation_security_data_url }}/cve.json?ids={{ __cve_find_fixed.keys() | sort | join(',') }}&per_page={{
+          cve_remediation_find_page_size }}
+        validate_certs: "{{ cve_remediation_validate_certs | bool }}"
+        return_content: true
+        headers: {Accept: application/json}
+      register: __cve_find_records
+      check_mode: false
+      when: __cve_find_fixed | length > 0
+
+    - name: Find | Keep the wanted severities, highest score first
+      ansible.builtin.set_fact:
+        __cve_find_matches: >-
+          {%- set matches = [] -%}
+          {%- for record in __cve_find_records.json | default([])
+             if (record.severity | default('') | lower) in __cve_find_severities -%}
+          {%-   set _ = matches.append({
+                 'cve_id': record.CVE,
+                 'severity': record.severity | lower,
+                 'cvss3_score': record.cvss3_score | default(0, true) | float,
+                 'public_date': record.public_date | default(''),
+                 'description': record.bugzilla_description | default('') | truncate(300, true),
+                 'advisories': __cve_find_fixed[record.CVE] | default([])}) -%}
+          {%- endfor -%}
+          {{ matches | sort(attribute='cvss3_score', reverse=true) }}
+
+    - name: Find | Split the CVEs at the per-run cap
+      ansible.builtin.set_fact:
+        __cve_find_processed: "{{ __cve_find_matches[0 : cve_remediation_find_max_cves | int] }}"
+        __cve_find_overflow: >-
+          {{ __cve_find_matches[cve_remediation_find_max_cves | int :] | map(attribute='cve_id') | list }}
+
+    - name: Find | Report the CVEs to Automation Orchestrator
+      ansible.builtin.set_stats:
+        aggregate: false
+        # one dict expression keeps the counts integers on ansible-core < 2.19 (AO compares them with numbers);
+        # ao_new_cves: list of {cve_id, severity, cvss3_score, public_date, description, advisories}, the loop items
+        data: >-
+          {{ {'ao_new_cves': __cve_find_processed,
+              'ao_new_cve_count': __cve_find_processed | length,
+              'ao_overflow_cves': __cve_find_overflow,
+              'ao_fixed_cve_count': __cve_find_fixed | length,
+              'ao_window_start': __cve_find_window_start,
+              'ao_window_end': __cve_find_window_end,
+              'ao_severities': __cve_find_severities} }}
+
+    - name: Find | Show the result
+      ansible.builtin.debug:
+        msg:
+          - "Window: {{ __cve_find_window_start }} to {{ __cve_find_window_end }}"
+          - "CVEs fixed for RHEL 8/9/10 in the window: {{ __cve_find_fixed | length }}"
+          - "With severity {{ __cve_find_severities | join(' or ') }}: {{ __cve_find_matches | length }}"
+          - "Processed (cap {{ cve_remediation_find_max_cves }}): {{ __cve_find_processed | map(attribute='cve_id') | list }}"
+          - "Not processed (over the cap): {{ __cve_find_overflow }}"
+...
