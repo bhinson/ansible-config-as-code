@@ -44,7 +44,7 @@
   ansible.builtin.set_fact:
     __openscap_satellite_hosts: >-
       {{ dict(__openscap_host_lookup.results | map(attribute='__openscap_target')
-              | zip(__openscap_host_lookup.results | map(attribute='json') | map(attribute='results') | map('first', default={}))) }}
+              | zip(__openscap_host_lookup.results | map(attribute='json') | map(attribute='results') | map('default', [{}], true) | map('first'))) }}
 
 - name: Satellite policy | Check that every target is registered to Satellite
   ansible.builtin.assert:

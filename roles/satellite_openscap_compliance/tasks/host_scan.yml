@@ -39,6 +39,6 @@
   ansible.builtin.set_fact:
     __openscap_host_status: >-
       {{ 'scanned' if __openscap_client_run.rc | default(1) == 0
-         else 'scan failed: ' ~ ((__openscap_client_run.stderr | default('') or __openscap_client_run.stdout | default(''))
-                                 | trim | split('\n') | last | default('') | truncate(200)) }}
+         else 'scan failed: ' ~ (((__openscap_client_run.stderr | default('') or __openscap_client_run.stdout | default(''))
+                                  | trim).splitlines() | last | default('') | truncate(200)) }}
 ...
