@@ -5,7 +5,9 @@ run on the hosts by Ansible Automation Platform (AAP) jobs, plus remediation. Sa
 the policies use the "manual" deployment, and the scan job installs and configures `foreman_scap_client` on each host
 the way Satellite's `theforeman.foreman_scap_client` role does, then runs it; the client uploads the ARF report to the
 Satellite OpenSCAP proxy. Follows the Satellite 6.19 guide "Managing security compliance". Collections:
-`redhat.satellite`, `kubernetes.core` (Red Hat certified). Note: Satellite 6.20 drops the OpenSCAP compliance features;
+`redhat.satellite`, `kubernetes.core` (Red Hat certified); the SCAP Security Guide remediation playbooks that RHEL ships
+also need `ansible.posix` (certified) and `community.general` (`ini_file`; community, as the playbooks are generated
+upstream and no certified collection replaces it). Note: Satellite 6.20 drops the OpenSCAP compliance features;
 a plain `oscap` scan mode (`satellite_openscap_compliance_scan_mode`) can be added next to `satellite`.
 
 ## Entry points (`tasks_from`)
