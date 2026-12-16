@@ -56,9 +56,14 @@
 
     - name: Remediate | Convert the playbook to a tasks file
       ansible.builtin.copy:
+        # The playbooks' guard tasks test ansible_check_mode, which a task-level check mode (include apply) doesn't set
+        # and which can't be overridden, so they test __openscap_check_mode instead
         content: >-
-          {{ ([{'name': 'Remediation | Set the baseline variables', 'ansible.builtin.set_fact': __openscap_play.vars | default({})}]
-              + __openscap_play.tasks | default([])) | to_nice_yaml(indent=2, width=1000) }}
+          {{ ([{'name': 'Remediation | Set the baseline variables',
+                'ansible.builtin.set_fact': __openscap_play.vars | default({})
+                  | combine({'__openscap_check_mode': satellite_openscap_compliance_check_only | bool})}]
+              + __openscap_play.tasks | default([])) | to_nice_yaml(indent=2, width=1000)
+             | replace('ansible_check_mode', '__openscap_check_mode') }}
         dest: "{{ __openscap_remediation_dir.path }}/{{ inventory_hostname }}-tasks.yml"
         mode: "0600"
       vars:
