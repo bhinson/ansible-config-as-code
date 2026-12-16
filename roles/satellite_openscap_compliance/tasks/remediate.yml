@@ -24,6 +24,10 @@
       run_once: true
       delegate_to: localhost
 
+    - name: Remediate | Resolve the baseline
+      ansible.builtin.include_tasks:
+        file: profile.yml
+
     - name: Remediate | Connect to Satellite
       ansible.builtin.include_tasks:
         file: connection.yml

@@ -6,7 +6,7 @@
 # Default limit of the scan and remediation job templates: site_openscap_compliance_default_limit, or the names of the
 # baseline virtual machines selected in site_openscap_compliance_baseline_vm_releases, else none (all hosts in the
 # inventory). The install job template sets the same limit when it deploys the VMs.
-# Baselines: SCAP Security Guide profile IDs (short form, for example cis_server_l1) from site_openscap_compliance_profiles.
+# Baselines: readable SCAP Security Guide profile labels from site_openscap_compliance_profiles (the role maps them to profile IDs).
 __openscap_compliance_baseline_vm_releases: >-
   {{ ((site_openscap_compliance_baseline_vm_releases.splitlines() | join(',')).split(',')
       if site_openscap_compliance_baseline_vm_releases is string else site_openscap_compliance_baseline_vm_releases)
@@ -233,8 +233,10 @@ controller_templates__openscap_compliance:
       name: OpenSCAP compliance scan
       description: Inputs for the OpenSCAP compliance scan
       spec:
-        - question_name: Baseline (SCAP profile)
-          question_description: SCAP Security Guide profile ID of the RHEL data stream
+        - question_name: Baseline
+          question_description: >-
+            SCAP Security Guide profile; each host uses its own RHEL release's content ("RHEL 9 only" / "RHEL 10 only"
+            profiles skip hosts of the other release)
           variable: satellite_openscap_compliance_profile
           type: multiplechoice
           choices: "{{ site_openscap_compliance_profiles }}"
@@ -286,8 +288,10 @@ controller_templates__openscap_compliance:
       name: OpenSCAP compliance remediation
       description: Inputs for the OpenSCAP compliance remediation
       spec:
-        - question_name: Baseline (SCAP profile)
-          question_description: SCAP Security Guide profile ID of the RHEL data stream
+        - question_name: Baseline
+          question_description: >-
+            SCAP Security Guide profile; each host uses its own RHEL release's content ("RHEL 9 only" / "RHEL 10 only"
+            profiles skip hosts of the other release)
           variable: satellite_openscap_compliance_profile
           type: multiplechoice
           choices: "{{ site_openscap_compliance_profiles }}"

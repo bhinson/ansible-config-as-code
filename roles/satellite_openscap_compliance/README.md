@@ -20,6 +20,9 @@ a plain `oscap` scan mode (`satellite_openscap_compliance_scan_mode`) can be add
 
 ## Design choices
 
+- Baselines have readable labels (`satellite_openscap_compliance_profile_labels`, shortened from the data stream
+  titles, release-specific ones marked "RHEL 9 only" / "RHEL 10 only"); the survey offers the labels, and the role maps
+  them back to profile IDs. Short or full profile IDs are accepted too. Satellite object names keep the profile ID.
 - One profile ID per run, applied with each host's own RHEL major version content: policies are per profile and major
   version. Hosts whose content lacks the profile are skipped and reported.
 - A non-compliant result does not fail the scan job.

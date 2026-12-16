@@ -1,0 +1,16 @@
+---
+# Resolve the baseline: a label from satellite_openscap_compliance_profile_labels (the survey choices), a short profile ID
+# (cis_server_l1) or a full XCCDF profile ID all work.
+- name: Profile | Resolve the baseline
+  ansible.builtin.set_fact:
+    __openscap_profile_short: >-
+      {{ (satellite_openscap_compliance_profile_labels | dict2items
+          | selectattr('value', 'equalto', satellite_openscap_compliance_profile | trim) | map(attribute='key') | list
+          + [satellite_openscap_compliance_profile | trim | regex_replace('^xccdf_org\.ssgproject\.content_profile_', '')])
+         | first }}
+
+- name: Profile | Keep the profile ID and label
+  ansible.builtin.set_fact:
+    __openscap_profile_id: xccdf_org.ssgproject.content_profile_{{ __openscap_profile_short }}
+    __openscap_profile_label: "{{ satellite_openscap_compliance_profile_labels[__openscap_profile_short] | default(__openscap_profile_short) }}"
+...

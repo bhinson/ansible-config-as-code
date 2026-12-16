@@ -36,8 +36,4 @@
     __openscap_host_status: reachable
     __openscap_major: "{{ ansible_facts['distribution_major_version'] }}"
     __openscap_architecture: "{{ ansible_facts['architecture'] }}"
-    __openscap_profile_id: >-
-      {{ satellite_openscap_compliance_profile if satellite_openscap_compliance_profile is match('xccdf_')
-         else 'xccdf_org.ssgproject.content_profile_' ~ satellite_openscap_compliance_profile }}
-    __openscap_profile_short: "{{ satellite_openscap_compliance_profile | regex_replace('^xccdf_org\\.ssgproject\\.content_profile_', '') }}"
 ...
