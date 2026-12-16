@@ -168,8 +168,9 @@ site_openscap_compliance_os_major_versions: ""
 # Machine credential (SSH user with sudo) the scan and remediation job templates use on the hosts: the one the install
 # job template creates with the baseline VMs' key, or an existing machine credential for other hosts
 site_openscap_compliance_machine_credential: OpenSCAP compliance - baseline virtual machine
-# Baselines offered in the scan and remediation surveys (SCAP Security Guide profile IDs of the RHEL 9 data stream) and
-# the default one
+# Baselines offered in the scan and remediation surveys: SCAP Security Guide profile IDs of the RHEL 9 and RHEL 10 data
+# streams (ccn_* and ospp: RHEL 9 only; cui_enhanced, ism_o_secret, ism_o_top_secret: RHEL 10 only; a host whose
+# content lacks the selected profile is skipped and reported), and the default one
 site_openscap_compliance_profiles:
   - anssi_bp28_enhanced
   - anssi_bp28_high
@@ -184,9 +185,12 @@ site_openscap_compliance_profiles:
   - cis_workstation_l1
   - cis_workstation_l2
   - cui
+  - cui_enhanced
   - e8
   - hipaa
   - ism_o
+  - ism_o_secret
+  - ism_o_top_secret
   - ospp
   - pci-dss
   - stig

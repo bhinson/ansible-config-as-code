@@ -83,6 +83,7 @@
           {{ __openscap_client_repositories.results | map(attribute='json') | map(attribute='results') | flatten
              | selectattr('content_type', 'equalto', 'yum') | list }}
 
+    # Always starts a synchronization (refreshes the repositories), so it reports a change on every run
     - name: Configure | Synchronize the repositories
       redhat.satellite.repository_sync:
         product: "{{ __openscap_repository.product.name }}"
@@ -105,4 +106,5 @@
         state: absent
       when: __satellite_ca_file.path is defined
       check_mode: false
+      changed_when: false
 ...
