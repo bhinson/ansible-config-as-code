@@ -31,7 +31,7 @@
           {{ (satellite_openscap_compliance_remediation_rules
               if satellite_openscap_compliance_remediation_rules is not string
               else satellite_openscap_compliance_remediation_rules.splitlines() | join(',') | split(','))
-             | map('trim') | select | map('regex_replace', '^xccdf_org\\.ssgproject\\.content_rule_', '') | unique | list }}
+             | map('trim') | select | map('regex_replace', '^xccdf_org[.]ssgproject[.]content_rule_', '') | unique | list }}
       run_once: true
       delegate_to: localhost
 

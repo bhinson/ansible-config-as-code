@@ -19,7 +19,7 @@
                  ~ (openshift_openscap_compliance_report_portal_template_entity_name | default('', true)
                     or (openshift_openscap_compliance_report_remediate_job_template | lower
                         | replace('@', '-at-') | replace('&', '-amp-') | replace('/', '-sls-')
-                        | regex_replace('[_\\s]+', '-') | regex_replace('[^a-z0-9-]', '') | regex_replace('-+', '-')
+                        | regex_replace('[_ ]+', '-') | regex_replace('[^a-z0-9-]', '') | regex_replace('-+', '-')
                         | regex_replace('^-|-$', '')))) }}
 
 - name: Report server | Apply the volume, Deployment, Service and Route
