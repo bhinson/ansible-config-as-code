@@ -59,11 +59,17 @@ __automation_orchestrator_cve_remediation_triage_prompt: |
   6. packages_to_update are the unique package names (without versions) in fixes_available on remediable hosts;
      advisories are their unique advisory IDs.
   7. reasoning is at most two sentences.
+  8. Always include every list field (vulnerable_hosts, remediable_hosts, not_remediable_hosts, not_affected_hosts,
+     advisories, packages_to_update); use [] when a list is empty. not_remediable_hosts = vulnerable hosts that are
+     not remediable.
   Return only JSON that matches the response schema.
 
 __automation_orchestrator_cve_remediation_triage_schema:
   type: object
-  required: [route, severity, vulnerable_hosts, remediable_hosts, remediable_hosts_limit, reasoning]
+  # every field a later step reads must be required: the model may drop optional keys (e.g. an empty list), and AO
+  # fails a step whose prompt references a missing field
+  required: [route, severity, vulnerable_hosts, remediable_hosts, remediable_hosts_limit, not_remediable_hosts, advisories,
+             packages_to_update, reasoning]
   properties:
     route: {type: string, enum: [remediate, no_fix_available, not_affected]}
     severity: {type: string}
