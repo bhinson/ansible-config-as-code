@@ -154,7 +154,9 @@ controller_templates__openscap_compliance:
           required: false
           default: "{{ site_openscap_compliance_email_recipients }}"
         - question_name: Verify TLS certificates from this job
-          question_description: The job's calls to the cluster API and Ansible Automation Platform
+          question_description: >-
+            The job's calls to the cluster API (calls to Ansible Automation Platform follow the verification setting of
+            the Ansible Automation Platform credential)
           variable: openshift_openscap_compliance_validate_certs
           type: multiplechoice
           choices: ["true", "false"]

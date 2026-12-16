@@ -97,6 +97,9 @@ openshift_openscap_compliance_email_job_template: OpenSCAP compliance | Scan hos
 # AAP URL and token; empty = aap_hostname / aap_token (Red Hat Ansible Automation Platform credential)
 openshift_openscap_compliance_platform_url: ""
 openshift_openscap_compliance_platform_token: ""
+# Verify AAP's certificate; empty = aap_validate_certs of the AAP credential, else openshift_openscap_compliance_validate_certs
+# (job pods don't always trust the ingress certificate authority that signs the AAP route)
+openshift_openscap_compliance_platform_validate_certs: ""
 
 openshift_openscap_compliance_wait_timeout: 900
 ...

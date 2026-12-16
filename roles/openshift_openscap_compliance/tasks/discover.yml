@@ -16,6 +16,10 @@
     __openscap_platform_url: >-
       {{ ((openshift_openscap_compliance_platform_url | default('', true) or aap_hostname | default(''))
           | regex_replace('^(?!https?://)(.+)$', 'https://\1')) | regex_replace('/+$', '') }}
+    __openscap_platform_validate_certs: >-
+      {{ (openshift_openscap_compliance_platform_validate_certs | string | length > 0)
+         | ternary(openshift_openscap_compliance_platform_validate_certs,
+                   aap_validate_certs | default(openshift_openscap_compliance_validate_certs)) | bool }}
     __openscap_platform_token: >-
       {{ openshift_openscap_compliance_platform_token | default('', true)
          or ((aap_token.token if aap_token is mapping else aap_token) | default('')) }}

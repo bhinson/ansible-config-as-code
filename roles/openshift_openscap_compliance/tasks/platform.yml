@@ -12,7 +12,7 @@
     group/ansible.controller.controller:
       controller_host: "{{ __openscap_platform_url }}"
       aap_token: "{{ __openscap_platform_token }}"
-      validate_certs: "{{ openshift_openscap_compliance_validate_certs | bool }}"
+      validate_certs: "{{ __openscap_platform_validate_certs | bool }}"
       # The AAP credential injects an empty request timeout environment variable, which the modules can't parse
       request_timeout: 30
   vars:
@@ -27,7 +27,7 @@
           {{ query('ansible.controller.controller_api', 'job_templates',
                    query_params={'name__in': __openscap_job_template_names | unique | join(',')},
                    host=__openscap_platform_url, oauth_token=__openscap_platform_token,
-                   verify_ssl=openshift_openscap_compliance_validate_certs | bool, return_all=true)
+                   verify_ssl=__openscap_platform_validate_certs | bool, return_all=true)
              | map(attribute='name') | list }}
       when: __openscap_job_template_names | length > 0
 
@@ -94,7 +94,7 @@
               {{ query('ansible.controller.controller_api', 'credentials',
                        query_params={'name': openshift_openscap_compliance_platform_report_credential_name},
                        host=__openscap_platform_url, oauth_token=__openscap_platform_token,
-                       verify_ssl=openshift_openscap_compliance_validate_certs | bool, return_all=true) }}
+                       verify_ssl=__openscap_platform_validate_certs | bool, return_all=true) }}
             __openscap_api_url: >-
               {{ openshift_openscap_compliance_api_url | default('', true) or lookup('ansible.builtin.env', 'K8S_AUTH_HOST') }}
             __openscap_api_ca_file: >-
