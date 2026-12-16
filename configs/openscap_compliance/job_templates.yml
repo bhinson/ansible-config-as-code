@@ -342,4 +342,48 @@ controller_templates__openscap_compliance:
           choices: ["true", "false"]
           required: true
           default: "true"
+  - name: OpenSCAP compliance | Remediate selected rules
+    description: >-
+      Apply only the listed rules of the selected baseline (SCAP Security Guide Ansible remediation, tasks tagged with
+      the rule IDs) to the limited hosts; quick, for demonstrations and staged rollouts. Check-only mode reports what
+      would change
+    organization: "{{ site_organization }}"
+    project: Configuration as code - ansible-config-as-code
+    playbook: playbooks/openscap_compliance_remediate.yml
+    inventory: OpenSCAP compliance - Satellite hosts
+    execution_environment: "{{ site_execution_environment }}"
+    credentials:
+      - "{{ site_openscap_compliance_machine_credential }}"
+    become_enabled: true
+    limit: "{{ __openscap_compliance_default_limit }}"
+    ask_limit_on_launch: true
+    extra_vars:
+      satellite_openscap_compliance_remediation_scope: profile
+    survey_enabled: true
+    survey_spec:
+      name: OpenSCAP compliance remediation of selected rules
+      description: Inputs for the remediation of selected rules
+      spec:
+        - question_name: Rules
+          question_description: >-
+            Comma-separated SCAP Security Guide rule IDs (as in the scan reports, without the
+            xccdf_org.ssgproject.content_rule_ prefix); each must be part of the baseline
+          variable: satellite_openscap_compliance_remediation_rules
+          type: textarea
+          required: true
+          default: "{{ site_openscap_compliance_remediation_rules }}"
+        - question_name: Check only (dry run)
+          question_description: true = report what would change without changing the hosts
+          variable: satellite_openscap_compliance_check_only
+          type: multiplechoice
+          choices: ["true", "false"]
+          required: true
+          default: "true"
+        - question_name: Baseline
+          question_description: SCAP Security Guide profile whose remediation tasks are used
+          variable: satellite_openscap_compliance_profile
+          type: multiplechoice
+          choices: "{{ site_openscap_compliance_profiles }}"
+          required: true
+          default: "{{ site_openscap_compliance_profile }}"
 ...

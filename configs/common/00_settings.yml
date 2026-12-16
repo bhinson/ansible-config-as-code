@@ -201,6 +201,10 @@ site_openscap_compliance_profiles:
   - "IEC 62443-4-2 Security Level 1 (RHEL 9 only)"
   - "IEC 62443-4-2 Security Level 2 (RHEL 9 only)"
 site_openscap_compliance_profile: "CIS Benchmark Level 1 - Server"
+# "Remediate selected rules" survey default: comma-separated SCAP Security Guide rule IDs, quick and safe to apply (no
+# reboot, SSH and sudo untouched), part of the CIS and STIG baselines on RHEL 9 and 10
+site_openscap_compliance_remediation_rules: >-
+  sysctl_net_ipv4_conf_all_send_redirects,kernel_module_hfs_disabled,coredump_disable_storage,file_permissions_cron_daily
 # Email report (AAP notification template, install job template survey defaults): "true"/"false" and comma-separated
 # recipients. SMTP settings for the credential "OpenSCAP compliance - SMTP server" (managed only when email is "true";
 # the password comes from vaulted_smtp_password): host, port, username (empty = no authentication), sender, STARTTLS, SSL.

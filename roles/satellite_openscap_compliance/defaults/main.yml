@@ -88,6 +88,9 @@ satellite_openscap_compliance_check_only: true
 # profile = every rule of the baseline (SCAP Security Guide playbook); failed_rules = only the rules that failed in the
 # host's latest Satellite ARF report for the baseline
 satellite_openscap_compliance_remediation_scope: profile
+# Rule IDs (short SCAP Security Guide IDs, for example sysctl_net_ipv4_conf_all_send_redirects; a list or a comma-separated
+# string) to limit the remediation to; empty = every rule of the scope. The playbook tasks are tagged with their rule IDs.
+satellite_openscap_compliance_remediation_rules: []
 
 # --- configure (Satellite client repository, optional operating system repositories) ---
 satellite_openscap_compliance_client_major_versions: ["9"]

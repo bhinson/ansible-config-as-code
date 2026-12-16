@@ -24,6 +24,17 @@
       run_once: true
       delegate_to: localhost
 
+    # A list, or a comma/newline-separated string from a survey; full rule IDs (xccdf_org.ssgproject.content_rule_...) work too
+    - name: Remediate | Read the selected rules
+      ansible.builtin.set_fact:
+        __openscap_selected_rules: >-
+          {{ (satellite_openscap_compliance_remediation_rules
+              if satellite_openscap_compliance_remediation_rules is not string
+              else satellite_openscap_compliance_remediation_rules.splitlines() | join(',') | split(','))
+             | map('trim') | select | map('regex_replace', '^xccdf_org\\.ssgproject\\.content_rule_', '') | unique | list }}
+      run_once: true
+      delegate_to: localhost
+
     - name: Remediate | Resolve the baseline
       ansible.builtin.include_tasks:
         file: profile.yml
@@ -60,12 +71,13 @@
 
     # The playbooks' guard tasks test ansible_check_mode, which a task-level check mode (include apply) doesn't set and
     # which can't be overridden, so they test __openscap_check_mode instead. Rules the tailoring deselects (passwordless
-    # sudo for the automation user) are left out, like in the scan.
+    # sudo for the automation user) are left out, like in the scan. With selected rules, only their tasks are kept.
     - name: Remediate | Convert the playbook to a tasks file
       ansible.builtin.copy:
         content: >-
-          {% set __kept = [] %}{% for __task in __openscap_play.tasks | default([]) %}{% if (__task.tags | default([]))
-          | intersect(__openscap_skipped_rules) | length == 0 %}{% set _ = __kept.append(__task) %}{% endif %}{% endfor %}{{
+          {% set __kept = [] %}{% for __task in __openscap_play.tasks | default([]) %}{% set __tags = __task.tags | default([]) %}{% if
+          __tags | intersect(__openscap_skipped_rules) | length == 0 and (__openscap_selected_rules | length == 0
+          or __tags | intersect(__openscap_selected_rules) | length > 0) %}{% set _ = __kept.append(__task) %}{% endif %}{% endfor %}{{
           ([{'name': 'Remediation | Set the baseline variables',
              'ansible.builtin.set_fact': __openscap_play.vars | default({})
                | combine({'__openscap_check_mode': satellite_openscap_compliance_check_only | bool})}]
@@ -83,6 +95,21 @@
       delegate_to: localhost
       check_mode: false
       changed_when: false
+
+    - name: Remediate | Check that the selected rules are in the baseline
+      ansible.builtin.assert:
+        that: __openscap_missing_rules | length == 0
+        fail_msg: >-
+          Not in the {{ __openscap_profile_label }} remediation for RHEL {{ ansible_facts['distribution_major_version']
+          | default('?') }} (or deselected by the tailoring): {{ __openscap_missing_rules | join(', ') }}
+        quiet: true
+      vars:
+        __openscap_play: >-
+          {{ lookup('ansible.builtin.file', __openscap_remediation_dir.path ~ '/' ~ inventory_hostname ~ '-tasks.yml')
+             | from_yaml }}
+        __openscap_missing_rules: >-
+          {{ __openscap_selected_rules | difference(__openscap_play | map(attribute='tags', default=[]) | flatten) }}
+      when: __openscap_selected_rules | length > 0
 
     # The SCAP Security Guide playbooks gather all facts (play gather_facts) and test, for example, ansible_virtualization_type
     - name: Remediate | Gather all facts for the remediation tasks

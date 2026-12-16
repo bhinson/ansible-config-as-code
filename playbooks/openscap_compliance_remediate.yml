@@ -1,6 +1,7 @@
 ---
 # OpenSCAP compliance remediation with the SCAP Security Guide Ansible content for the selected baseline. In AAP: job
-# template "OpenSCAP compliance | Remediate hosts" (inventory "OpenSCAP compliance - Satellite hosts", limit = targets;
+# templates "OpenSCAP compliance | Remediate hosts" and "| Remediate selected rules" (only the listed rule IDs;
+# inventory "OpenSCAP compliance - Satellite hosts", limit = targets;
 # credentials: machine credential (sudo user), "OpenSCAP compliance - Satellite" for the failed_rules scope).
 #   Local test: ansible-playbook -i <inventory> playbooks/openscap_compliance_remediate.yml -e @my-vars.yml
 - name: OpenSCAP compliance remediation
