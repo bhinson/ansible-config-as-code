@@ -1,0 +1,11 @@
+---
+# OpenSCAP compliance on OpenShift: report web server and optional baseline virtual machine. In AAP: job template
+# "OpenSCAP compliance | Install on OpenShift" (survey supplies inputs; credentials: OpenShift API (configuration as
+# code) + Red Hat Ansible Automation Platform).
+#   Local test: source scripts/env.sh && ansible-playbook playbooks/openshift_openscap_compliance.yml -e @my-vars.yml
+- name: Set up OpenSCAP compliance on OpenShift
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - role: openshift_openscap_compliance
+...

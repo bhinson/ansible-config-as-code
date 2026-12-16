@@ -14,6 +14,7 @@ AAP objects as data for `infra.aap_configuration.dispatch`, split into **areas**
 | `automation_mcp/` | if selected | job template "MCP server \| Install on OpenShift" |
 | `automation_intelligent_assistant/` | if selected | job template "Intelligent assistant \| Enable on OpenShift" |
 | `automation_x2ansible/` | if selected | job template "x2ansible \| Install on OpenShift" |
+| `openscap_compliance/` | if selected (work in progress, not in the default list) | inventory "OpenSCAP compliance - Satellite hosts" (Satellite source), job templates "OpenSCAP compliance \| Install on OpenShift" (report web server, optional baseline virtual machine), "\| Scan hosts" and "\| Remediate hosts" (surveys only so far) |
 | `platform_management/` | opt-in | Galaxy credentials for the private automation hub mirrors and console.redhat.com, the organizations' Galaxy credential order, and the scheduled job "Automation hub \| Sync collection repositories" |
 
 `site_configuration_areas` selects the areas (default: the eight use-case areas). Each area defines its objects under
@@ -66,6 +67,7 @@ ansible-playbook playbooks/initialize_automation_platform.yml -e @/path/to/site.
 | `site_automation_x2ansible_target_vm` / `_target_vm_activation_key` / `_target_vm_registration_organization` / `_target_vm_registration_server` | `"false"` / `""` | x2ansible target virtual machine and its registration (automation_x2ansible) |
 | `site_automation_x2ansible_convertor_extra_python_packages` | `""` | comma-separated extra Python packages = custom x2ansible convertor image built in the cluster (automation_x2ansible) |
 | `site_automation_x2ansible_platform_verify_ssl` | `"true"` | x2ansible convertor jobs verify the AAP certificate when publishing (automation_x2ansible) |
+| `site_openscap_compliance_*` | see `common/00_settings.yml` | OpenSCAP compliance (openscap_compliance): report web server allowlist and storage class, baseline virtual machine (on/off, name = default limit, registration), default limit, Satellite inventory credential/filter, remediation machine credential, offered baselines (SCAP profiles), email defaults |
 | `site_resource_profile` | `default` | `small` = low CPU requests for the portal, Developer Hub, intelligent assistant and Automation Orchestrator (survey default of their install job templates; limits unchanged) |
 | `site_automation_mcp_allow_write_operations` | `"false"` | `"true"` = MCP server tools may change AAP (survey default; automation_mcp) |
 | `site_automation_intelligent_assistant_llm_provider_type` / `_llm_url` / `_llm_model` | `rhoai_vllm` / `""` / `""` | automation intelligent assistant LLM survey defaults (automation_intelligent_assistant); the token stays a survey password |

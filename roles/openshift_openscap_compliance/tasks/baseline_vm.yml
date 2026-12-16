@@ -1,0 +1,128 @@
+---
+# Baseline virtual machine: RHEL from the cluster's boot source, registered to Satellite with an activation key, the
+# default scan and remediation target. The SSH key pair is generated once and kept in the Secret <VM name>-ssh-key;
+# the Service gives Satellite and AAP a stable host name (<VM name>.<namespace>.svc.cluster.local, which is also the
+# name the VM registers with), because the VM's pod IP changes on restart.
+
+- name: Baseline VM | Read the stored SSH key pair
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Secret
+    namespace: "{{ __openscap_vm_namespace }}"
+    name: "{{ openshift_openscap_compliance_baseline_vm_name }}-ssh-key"
+  register: __openscap_vm_key_secret
+  no_log: true
+
+- name: Baseline VM | Generate an SSH key pair (first run only)
+  when: __openscap_vm_key_secret.resources | length == 0
+  block:
+    - name: Baseline VM | Create a temporary directory for the key pair
+      ansible.builtin.tempfile:
+        state: directory
+      register: __openscap_vm_key_dir
+      check_mode: false
+
+    # No certified or validated module generates SSH keys (community.crypto isn't used); ssh-keygen ships with the EE.
+    - name: Baseline VM | Generate the key pair
+      ansible.builtin.command:
+        cmd: >-
+          ssh-keygen -q -t ed25519 -N "" -C {{ openshift_openscap_compliance_baseline_vm_name }}
+          -f {{ __openscap_vm_key_dir.path }}/id_ed25519
+        creates: "{{ __openscap_vm_key_dir.path }}/id_ed25519"
+      check_mode: false
+
+    - name: Baseline VM | Read the key pair
+      ansible.builtin.slurp:
+        src: "{{ __openscap_vm_key_dir.path }}/{{ __openscap_key_file }}"
+      loop: [id_ed25519, id_ed25519.pub]
+      loop_control:
+        loop_var: __openscap_key_file
+      register: __openscap_vm_key_files
+      check_mode: false
+      no_log: true
+
+    - name: Baseline VM | Store the key pair
+      redhat.openshift.k8s:  # noqa: fqcn[canonical]
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: "{{ openshift_openscap_compliance_baseline_vm_name }}-ssh-key"
+            namespace: "{{ __openscap_vm_namespace }}"
+            labels:
+              app.kubernetes.io/part-of: openscap-compliance
+          data:
+            ssh-privatekey: "{{ __openscap_vm_key_files.results[0].content }}"
+            ssh-publickey: "{{ __openscap_vm_key_files.results[1].content }}"
+      no_log: true
+  always:
+    - name: Baseline VM | Remove the temporary key directory
+      ansible.builtin.file:
+        path: "{{ __openscap_vm_key_dir.path }}"
+        state: absent
+      check_mode: false
+      when: __openscap_vm_key_dir.path is defined
+
+- name: Baseline VM | Read the key pair from the Secret
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Secret
+    namespace: "{{ __openscap_vm_namespace }}"
+    name: "{{ openshift_openscap_compliance_baseline_vm_name }}-ssh-key"
+  register: __openscap_vm_key
+  no_log: true
+
+- name: Baseline VM | Keep the keys
+  ansible.builtin.set_fact:
+    # From the Secret; in check mode on the first run the Secret doesn't exist yet, so from the generated files
+    __openscap_vm_private_key: >-
+      {{ ((__openscap_vm_key.resources[0].data['ssh-privatekey']) if __openscap_vm_key.resources | length > 0
+          else __openscap_vm_key_files.results[0].content) | b64decode }}
+    __openscap_vm_public_key: >-
+      {{ (((__openscap_vm_key.resources[0].data['ssh-publickey']) if __openscap_vm_key.resources | length > 0
+          else __openscap_vm_key_files.results[1].content) | b64decode) | trim }}
+    __openscap_vm_new_key: "{{ __openscap_vm_key_secret.resources | length == 0 }}"
+    __openscap_vm_host: >-
+      {{ openshift_openscap_compliance_baseline_vm_name }}.{{ __openscap_vm_namespace }}.svc.cluster.local
+  no_log: true
+
+# Public key (not secret): Satellite's remote execution user logs in with it
+- name: Baseline VM | Read the Satellite remote execution SSH key
+  ansible.builtin.uri:
+    url: "{{ __openscap_remote_execution_key_url }}"
+    return_content: true
+    validate_certs: "{{ openshift_openscap_compliance_validate_certs | bool }}"
+    ca_path: "{{ __openscap_ca_file.path | default(omit) }}"
+  register: __openscap_remote_execution_key_response
+  when:
+    - openshift_openscap_compliance_baseline_vm_remote_execution_ssh_key | default('', true) | length == 0
+    - __openscap_remote_execution_key_url | length > 0
+
+- name: Baseline VM | Collect the authorized SSH keys
+  ansible.builtin.set_fact:
+    __openscap_vm_authorized_keys: >-
+      {{ ([__openscap_vm_public_key]
+          + [openshift_openscap_compliance_baseline_vm_remote_execution_ssh_key | default('', true)
+             or (__openscap_remote_execution_key_response.content | default(''))]
+          + __openscap_vm_extra_keys) | map('trim') | select | unique | list }}
+
+- name: Baseline VM | Apply the virtual machine and its Service
+  redhat.openshift.k8s:  # noqa: fqcn[canonical]
+    state: present
+    apply: true
+    definition: "{{ lookup('ansible.builtin.template', 'baseline-vm.yml.j2') | from_yaml_all | list }}"
+
+- name: Baseline VM | Wait for the virtual machine to be ready
+  kubernetes.core.k8s_info:
+    api_version: kubevirt.io/v1
+    kind: VirtualMachine
+    name: "{{ openshift_openscap_compliance_baseline_vm_name }}"
+    namespace: "{{ __openscap_vm_namespace }}"
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_timeout: "{{ openshift_openscap_compliance_wait_timeout | int }}"
+  when: not ansible_check_mode
+...

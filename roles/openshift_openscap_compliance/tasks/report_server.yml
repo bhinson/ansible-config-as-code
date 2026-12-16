@@ -1,0 +1,85 @@
+---
+- name: Report server | Resolve the allowed source addresses
+  ansible.builtin.set_fact:
+    __openscap_allowed_cidrs: >-
+      {{ (openshift_openscap_compliance_report_server_allowed_cidrs | default('', true)
+          | regex_replace('[,\s]+', ' ')).split(' ') | select | list }}
+
+- name: Report server | Apply the volume, Deployment, Service and Route
+  redhat.openshift.k8s:  # noqa: fqcn[canonical]
+    state: present
+    apply: true
+    definition: "{{ lookup('ansible.builtin.template', 'report-server.yml.j2') | from_yaml_all | list }}"
+
+# Apply leaves an annotation that was removed from the template in place; drop it when no allowlist is set
+- name: Report server | Remove the source address allowlist when none is set
+  redhat.openshift.k8s:  # noqa: fqcn[canonical]
+    state: patched
+    api_version: route.openshift.io/v1
+    kind: Route
+    name: "{{ openshift_openscap_compliance_report_server_name }}"
+    namespace: "{{ openshift_openscap_compliance_namespace }}"
+    definition:
+      metadata:
+        annotations:
+          haproxy.router.openshift.io/ip_allowlist: null
+  when: __openscap_allowed_cidrs | length == 0
+  changed_when: false
+
+- name: Report server | Wait for the server and write the first index page
+  when: not ansible_check_mode
+  block:
+    - name: Report server | Wait for the Deployment
+      kubernetes.core.k8s_info:
+        api_version: apps/v1
+        kind: Deployment
+        name: "{{ openshift_openscap_compliance_report_server_name }}"
+        namespace: "{{ openshift_openscap_compliance_namespace }}"
+        wait: true
+        wait_condition:
+          type: Available
+          status: "True"
+        wait_timeout: "{{ openshift_openscap_compliance_wait_timeout | int }}"
+
+    - name: Report server | Read the Route
+      kubernetes.core.k8s_info:
+        api_version: route.openshift.io/v1
+        kind: Route
+        name: "{{ openshift_openscap_compliance_report_server_name }}"
+        namespace: "{{ openshift_openscap_compliance_namespace }}"
+      register: __openscap_route
+
+    - name: Report server | Find the running pod
+      kubernetes.core.k8s_info:
+        kind: Pod
+        namespace: "{{ openshift_openscap_compliance_namespace }}"
+        label_selectors:
+          - app.kubernetes.io/name={{ openshift_openscap_compliance_report_server_name }}
+        field_selectors:
+          - status.phase=Running
+      register: __openscap_report_pods
+
+    - name: Report server | Keep the host name and pod
+      ansible.builtin.set_fact:
+        __openscap_report_host: "{{ __openscap_route.resources[0].spec.host }}"
+        __openscap_report_pod: "{{ __openscap_report_pods.resources[0].metadata.name }}"
+
+    - name: Report server | Check for an index page
+      kubernetes.core.k8s_exec:
+        namespace: "{{ openshift_openscap_compliance_namespace }}"
+        pod: "{{ __openscap_report_pod }}"
+        command: test -f /var/www/html/index.html
+      register: __openscap_index
+      changed_when: false
+      failed_when: false
+
+    # A new volume is empty: httpd shows its test page until the first scan publishes reports
+    - name: Report server | Write the first index page
+      kubernetes.core.k8s_cp:
+        namespace: "{{ openshift_openscap_compliance_namespace }}"
+        pod: "{{ __openscap_report_pod }}"
+        remote_path: /var/www/html/index.html
+        content: "{{ lookup('ansible.builtin.template', 'index.html.j2') }}"
+        state: to_pod
+      when: __openscap_index.rc | default(1) != 0
+...

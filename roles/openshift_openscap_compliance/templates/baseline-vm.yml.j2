@@ -1,0 +1,76 @@
+# Baseline virtual machine for OpenSCAP scans and remediation (OpenShift Virtualization). RHEL from the cluster's boot
+# source; cloud-init authorizes the SSH keys (generated key, Satellite remote execution key, extra keys) for the cloud
+# image user and root (Satellite remote execution logs in as root by default), and optionally registers the VM to a
+# Satellite server or Red Hat with an activation key. cloud-init runs once per VM: key or registration changes need a
+# new VM. The Service gives Satellite and AAP a stable host name (the pod IP changes on restart).
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: {{ openshift_openscap_compliance_baseline_vm_name }}
+  namespace: {{ __openscap_vm_namespace }}
+  labels:
+    app.kubernetes.io/part-of: openscap-compliance
+spec:
+  runStrategy: Always
+  instancetype:
+    kind: VirtualMachineClusterInstancetype
+    name: {{ openshift_openscap_compliance_baseline_vm_instancetype }}
+  preference:
+    kind: VirtualMachineClusterPreference
+    name: {{ openshift_openscap_compliance_baseline_vm_preference }}
+  dataVolumeTemplates:
+    - metadata:
+        name: {{ openshift_openscap_compliance_baseline_vm_name }}-rootdisk
+      spec:
+        sourceRef:
+          kind: DataSource
+          name: {{ openshift_openscap_compliance_baseline_vm_data_source }}
+          namespace: {{ openshift_openscap_compliance_baseline_vm_data_source_namespace }}
+        storage:
+          resources:
+            requests:
+              storage: {{ openshift_openscap_compliance_baseline_vm_disk_size }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ openshift_openscap_compliance_baseline_vm_name }}
+        app.kubernetes.io/part-of: openscap-compliance
+    spec:
+      domain:
+        devices: {}
+      volumes:
+        - name: rootdisk
+          dataVolume:
+            name: {{ openshift_openscap_compliance_baseline_vm_name }}-rootdisk
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |
+              #cloud-config
+              user: {{ openshift_openscap_compliance_baseline_vm_user }}
+              disable_root: false
+              ssh_authorized_keys:
+{% for __key in __openscap_vm_authorized_keys %}
+                - {{ __key }}
+{% endfor %}
+{% if openshift_openscap_compliance_baseline_vm_activation_key | length > 0 %}
+              runcmd:
+{% if openshift_openscap_compliance_baseline_vm_registration_server | length > 0 %}
+                - [sh, -c, "rpm -q katello-ca-consumer-{{ openshift_openscap_compliance_baseline_vm_registration_server }} || rpm -Uvh http://{{ openshift_openscap_compliance_baseline_vm_registration_server }}/pub/katello-ca-consumer-latest.noarch.rpm"]
+{% endif %}
+                - [subscription-manager, register, "--org={{ openshift_openscap_compliance_baseline_vm_registration_organization }}", "--activationkey={{ openshift_openscap_compliance_baseline_vm_activation_key }}"]
+{% endif %}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ openshift_openscap_compliance_baseline_vm_name }}
+  namespace: {{ __openscap_vm_namespace }}
+  labels:
+    app.kubernetes.io/part-of: openscap-compliance
+spec:
+  selector:
+    app.kubernetes.io/name: {{ openshift_openscap_compliance_baseline_vm_name }}
+  ports:
+    - name: ssh
+      port: 22
+      targetPort: 22

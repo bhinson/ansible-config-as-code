@@ -46,7 +46,9 @@ certified/validated, private hub, Galaxy, in that order), so the repo holds no g
   `include_role`, not a job template of its own), `openshift_automation_mcp` (Model Context Protocol (MCP) server for AAP through `spec.mcp`
   of the AnsibleAutomationPlatform custom resource, optional OAuth application), `openshift_automation_intelligent_assistant`
   (automation intelligent assistant: chatbot configuration Secret with a content-hash name + `spec.lightspeed`),
-  `openshift_automation_x2ansible` (x2ansible: community x2a plug-ins for RHDH + convertor Jobs, dedicated AAP user for publishing). One role per concern, each with
+  `openshift_automation_x2ansible` (x2ansible: community x2a plug-ins for RHDH + convertor Jobs, dedicated AAP user for publishing),
+  `openshift_openscap_compliance` (OpenSCAP compliance with Satellite, work in progress: report web server and optional
+  baseline VM registered to Satellite, the default limit of the scan/remediation job templates). One role per concern, each with
   its own job template and survey.
 - User inputs: AAP job template **surveys** (`configs/<area>/job_templates.yml`). Survey answers are strings, so roles accept
   comma-separated lists and `"true"`/`"false"`, and treat `""` as unset (`default(x, true)`).

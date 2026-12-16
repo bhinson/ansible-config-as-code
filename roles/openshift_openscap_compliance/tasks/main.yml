@@ -1,0 +1,69 @@
+---
+# Cluster objects: redhat.openshift (apply) and kubernetes.core (lookups, copy into the report server). AAP job
+# templates and credential: ansible.controller (all Red Hat certified). Cluster authentication: K8S_AUTH_* environment
+# variables (job credential). AAP: aap_hostname / aap_token (Red Hat Ansible Automation Platform credential).
+
+- name: Main | Set up OpenSCAP compliance on OpenShift
+  module_defaults:
+    group/kubernetes.core.k8s:
+      validate_certs: "{{ openshift_openscap_compliance_validate_certs | bool }}"
+    redhat.openshift.k8s:
+      validate_certs: "{{ openshift_openscap_compliance_validate_certs | bool }}"
+  block:
+    - name: Main | Check inputs
+      ansible.builtin.include_tasks: discover.yml
+
+    - name: Main | Create the namespace
+      redhat.openshift.k8s:  # noqa: fqcn[canonical]
+        state: present
+        apply: true
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ __openscap_namespace }}"
+      loop: "{{ [openshift_openscap_compliance_namespace, __openscap_vm_namespace] | unique }}"
+      loop_control:
+        loop_var: __openscap_namespace
+
+    - name: Main | Deploy the report web server
+      ansible.builtin.include_tasks: report_server.yml
+      when: openshift_openscap_compliance_report_server | bool
+
+    - name: Main | Deploy the baseline virtual machine
+      ansible.builtin.include_tasks: baseline_vm.yml
+      when: openshift_openscap_compliance_baseline_vm | bool
+
+    - name: Main | Update the Ansible Automation Platform job templates and credential
+      ansible.builtin.include_tasks: platform.yml
+      when: >-
+        (openshift_openscap_compliance_baseline_vm | bool)
+        and ((openshift_openscap_compliance_platform_set_limit | bool)
+             or (openshift_openscap_compliance_platform_machine_credential | bool))
+
+    - name: Main | Report
+      ansible.builtin.debug:
+        msg:
+          - >-
+            {{ ('Report web server: https://' ~ __openscap_report_host | default('<route host, check mode>'))
+               if openshift_openscap_compliance_report_server | bool else 'Report web server: off' }}
+          - >-
+            {{ ('Baseline virtual machine ' ~ openshift_openscap_compliance_baseline_vm_name ~ ' (namespace '
+                ~ __openscap_vm_namespace ~ ', SSH host ' ~ __openscap_vm_host | default('-') ~ ', registration '
+                ~ (('activation key ' ~ openshift_openscap_compliance_baseline_vm_activation_key)
+                   if openshift_openscap_compliance_baseline_vm_activation_key | length > 0 else 'off') ~ ')')
+               if openshift_openscap_compliance_baseline_vm | bool else 'Baseline virtual machine: off' }}
+          - >-
+            {{ ('Default limit of ' ~ openshift_openscap_compliance_platform_job_templates | join(', ') ~ ': '
+                ~ openshift_openscap_compliance_baseline_vm_name)
+               if (openshift_openscap_compliance_baseline_vm | bool and openshift_openscap_compliance_platform_set_limit | bool)
+               else 'Job template limits: unchanged' }}
+  always:
+    - name: Main | Remove the temporary certificate authority file
+      ansible.builtin.file:
+        path: "{{ __openscap_ca_file.path }}"
+        state: absent
+      check_mode: false
+      changed_when: false
+      when: __openscap_ca_file.path is defined
+...

@@ -1,0 +1,108 @@
+# Report web server for OpenSCAP scan reports: UBI httpd serving a persistent volume. The scan job template copies
+# reports into /var/www/html/reports/<scan>/ and rewrites /var/www/html/index.html (kubernetes.core.k8s_cp).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ openshift_openscap_compliance_report_server_name }}
+  namespace: {{ openshift_openscap_compliance_namespace }}
+  labels:
+    app.kubernetes.io/name: {{ openshift_openscap_compliance_report_server_name }}
+    app.kubernetes.io/part-of: openscap-compliance
+spec:
+  accessModes: [ReadWriteOnce]
+{% if openshift_openscap_compliance_report_server_storage_class | default('', true) | length > 0 %}
+  storageClassName: {{ openshift_openscap_compliance_report_server_storage_class }}
+{% endif %}
+  resources:
+    requests:
+      storage: {{ openshift_openscap_compliance_report_server_storage_size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ openshift_openscap_compliance_report_server_name }}
+  namespace: {{ openshift_openscap_compliance_namespace }}
+  labels:
+    app.kubernetes.io/name: {{ openshift_openscap_compliance_report_server_name }}
+    app.kubernetes.io/part-of: openscap-compliance
+spec:
+  replicas: 1
+  # One pod at a time: the volume is ReadWriteOnce
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ openshift_openscap_compliance_report_server_name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ openshift_openscap_compliance_report_server_name }}
+        app.kubernetes.io/part-of: openscap-compliance
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: httpd
+          image: {{ openshift_openscap_compliance_report_server_image }}
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+          resources: {{ openshift_openscap_compliance_report_server_resources | to_json }}
+          volumeMounts:
+            - name: reports
+              mountPath: /var/www/html
+      volumes:
+        - name: reports
+          persistentVolumeClaim:
+            claimName: {{ openshift_openscap_compliance_report_server_name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ openshift_openscap_compliance_report_server_name }}
+  namespace: {{ openshift_openscap_compliance_namespace }}
+  labels:
+    app.kubernetes.io/name: {{ openshift_openscap_compliance_report_server_name }}
+    app.kubernetes.io/part-of: openscap-compliance
+spec:
+  selector:
+    app.kubernetes.io/name: {{ openshift_openscap_compliance_report_server_name }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ openshift_openscap_compliance_report_server_name }}
+  namespace: {{ openshift_openscap_compliance_namespace }}
+  labels:
+    app.kubernetes.io/name: {{ openshift_openscap_compliance_report_server_name }}
+    app.kubernetes.io/part-of: openscap-compliance
+{% if __openscap_allowed_cidrs | length > 0 %}
+  annotations:
+    haproxy.router.openshift.io/ip_allowlist: "{{ __openscap_allowed_cidrs | join(' ') }}"
+{% endif %}
+spec:
+{% if openshift_openscap_compliance_report_server_route_host | default('', true) | length > 0 %}
+  host: {{ openshift_openscap_compliance_report_server_route_host }}
+{% endif %}
+  to:
+    kind: Service
+    name: {{ openshift_openscap_compliance_report_server_name }}
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

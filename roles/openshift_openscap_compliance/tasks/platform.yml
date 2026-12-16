@@ -1,0 +1,72 @@
+---
+# Ansible Automation Platform (AAP): the baseline VM's name becomes the default limit of the scan and remediation job
+# templates (users can still change it at launch), and optionally a machine credential with the VM's SSH key.
+# The configure job template sets the same limit from site_openscap_compliance_default_limit; keep them in step.
+
+- name: Platform | Update Ansible Automation Platform
+  module_defaults:
+    group/ansible.controller.controller:
+      controller_host: "{{ __openscap_platform_url }}"
+      aap_token: "{{ __openscap_platform_token }}"
+      validate_certs: "{{ openshift_openscap_compliance_validate_certs | bool }}"
+      # The AAP credential injects an empty request timeout environment variable, which the modules can't parse
+      request_timeout: 30
+  block:
+    - name: Platform | Find the job templates
+      ansible.builtin.set_fact:
+        __openscap_existing_job_templates: >-
+          {{ query('ansible.controller.controller_api', 'job_templates',
+                   query_params={'name__in': openshift_openscap_compliance_platform_job_templates | join(',')},
+                   host=__openscap_platform_url, oauth_token=__openscap_platform_token,
+                   verify_ssl=openshift_openscap_compliance_validate_certs | bool, return_all=true)
+             | map(attribute='name') | list }}
+      when: openshift_openscap_compliance_platform_set_limit | bool
+
+    # Only existing job templates (the configure job template creates them with the openscap_compliance area)
+    - name: Platform | Set the baseline virtual machine as the default limit
+      ansible.controller.job_template:
+        name: "{{ __openscap_job_template }}"
+        organization: "{{ openshift_openscap_compliance_platform_organization }}"
+        limit: "{{ openshift_openscap_compliance_baseline_vm_name }}"
+        ask_limit_on_launch: true
+        state: present
+      loop: "{{ __openscap_existing_job_templates | default([]) }}"
+      loop_control:
+        loop_var: __openscap_job_template
+      when: openshift_openscap_compliance_platform_set_limit | bool
+
+    - name: Platform | Report job templates that don't exist yet
+      ansible.builtin.debug:
+        msg: >-
+          Not found, so their limit is unchanged: {{ openshift_openscap_compliance_platform_job_templates
+          | difference(__openscap_existing_job_templates) | join(', ') }}
+      when:
+        - openshift_openscap_compliance_platform_set_limit | bool
+        - openshift_openscap_compliance_platform_job_templates | difference(__openscap_existing_job_templates) | length > 0
+
+    - name: Platform | Create the machine credential
+      ansible.controller.credential:
+        name: "{{ openshift_openscap_compliance_platform_machine_credential_name }}"
+        description: SSH key for the OpenSCAP compliance baseline virtual machine
+        organization: "{{ openshift_openscap_compliance_platform_organization }}"
+        credential_type: Machine
+        inputs:
+          username: "{{ openshift_openscap_compliance_baseline_vm_user }}"
+          ssh_key_data: "{{ __openscap_vm_private_key }}"
+          become_method: sudo
+        # Send the key only when it is new (otherwise every run would report a change)
+        update_secrets: "{{ __openscap_vm_new_key | bool }}"
+        state: present
+      register: __openscap_platform_credential
+      failed_when: false
+      no_log: true
+      when: openshift_openscap_compliance_platform_machine_credential | bool
+
+    # no_log hides the private key, and with it the error; show only the module's message
+    - name: Platform | Stop if the machine credential failed
+      ansible.builtin.fail:
+        msg: "Machine credential: {{ __openscap_platform_credential.msg | default('failed without a message') }}"
+      when:
+        - openshift_openscap_compliance_platform_machine_credential | bool
+        - __openscap_platform_credential.id is not defined
+...

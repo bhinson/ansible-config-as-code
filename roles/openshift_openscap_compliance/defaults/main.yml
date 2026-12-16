@@ -1,0 +1,77 @@
+---
+# openshift_openscap_compliance: the OpenShift side of the OpenSCAP compliance use case (area openscap_compliance).
+#   - Report web server: a small httpd (Red Hat Universal Base Image) Deployment with a persistent volume, Service and
+#     Route. The scan job template copies each scan's HTML reports and an index page into it.
+#   - Optional baseline virtual machine (OpenShift Virtualization): a RHEL host that gets a configuration baseline
+#     applied and is the default scan and remediation target. Registered to Satellite with an activation key through
+#     cloud-init; Satellite's remote execution SSH key is authorized so Satellite can run "Run OpenSCAP scans" on it.
+#   - Optional Ansible Automation Platform (AAP) changes: the VM's name becomes the default limit of the scan and
+#     remediation job templates, and a machine credential with the VM's SSH key.
+# The Satellite side (SCAP content, compliance policies, scans, ARF reports) is role satellite_openscap_compliance.
+
+openshift_openscap_compliance_namespace: openscap-compliance
+# The job's own calls to the cluster API, Satellite and AAP verify TLS certificates
+openshift_openscap_compliance_validate_certs: true
+
+# --- report web server ---
+openshift_openscap_compliance_report_server: true
+openshift_openscap_compliance_report_server_name: openscap-compliance-reports
+# Red Hat Universal Base Image (UBI) 9 Apache httpd 2.4: listens on 8080, serves /var/www/html, runs as any user ID
+openshift_openscap_compliance_report_server_image: registry.redhat.io/ubi9/httpd-24:latest
+openshift_openscap_compliance_report_server_storage_size: 1Gi
+# Storage class for the report volume; empty = cluster default
+openshift_openscap_compliance_report_server_storage_class: ""
+# Route hostname; empty = the default OpenShift generates: <name>-<namespace>.<apps domain>
+openshift_openscap_compliance_report_server_route_host: ""
+# Source addresses allowed to reach the Route (space- or comma-separated CIDRs, router annotation
+# haproxy.router.openshift.io/ip_allowlist); empty = no restriction. Reports show each host's security weaknesses.
+openshift_openscap_compliance_report_server_allowed_cidrs: ""
+openshift_openscap_compliance_report_server_resources:
+  requests: {cpu: 10m, memory: 32Mi}
+  limits: {memory: 256Mi}
+
+# --- baseline virtual machine ---
+openshift_openscap_compliance_baseline_vm: false
+# The VM name; it becomes the default limit of the scan and remediation job templates
+openshift_openscap_compliance_baseline_vm_name: compliance-baseline
+# Namespace of the VM; empty = openshift_openscap_compliance_namespace
+openshift_openscap_compliance_baseline_vm_namespace: ""
+# Boot source (DataSource in openshift-virtualization-os-images), cluster instance type and preference
+openshift_openscap_compliance_baseline_vm_data_source: rhel9
+openshift_openscap_compliance_baseline_vm_data_source_namespace: openshift-virtualization-os-images
+openshift_openscap_compliance_baseline_vm_instancetype: u1.small
+openshift_openscap_compliance_baseline_vm_preference: rhel.9
+openshift_openscap_compliance_baseline_vm_disk_size: 30Gi
+# Cloud image default user (gets the generated SSH key and sudo)
+openshift_openscap_compliance_baseline_vm_user: cloud-user
+# Extra SSH public keys for the VM (list or comma-separated string), for example the public key of the AAP machine
+# credential the remediation job template uses for all hosts
+openshift_openscap_compliance_baseline_vm_ssh_authorized_keys: []
+# Registration through cloud-init: activation key and organization (label). A Satellite server host name installs its
+# katello-ca-consumer package first; empty = register to Red Hat. Empty activation key = no registration.
+openshift_openscap_compliance_baseline_vm_activation_key: ""
+openshift_openscap_compliance_baseline_vm_registration_organization: ""
+openshift_openscap_compliance_baseline_vm_registration_server: ""
+# Satellite remote execution: authorize the Satellite (Capsule) SSH public key so Satellite can run jobs such as "Run
+# OpenSCAP scans" on the VM. Empty key = read it from <Satellite>:9090/ssh/pubkey when a registration server is set.
+openshift_openscap_compliance_baseline_vm_remote_execution_ssh_key: ""
+openshift_openscap_compliance_baseline_vm_remote_execution_key_url: ""
+# PEM certificate authority (CA) of the Satellite server for reading that key; empty = system trust store
+openshift_openscap_compliance_satellite_ca_certificate: ""
+
+# --- Ansible Automation Platform (needs aap_hostname / aap_token, for example from the AAP credential) ---
+# Set the baseline VM's name as the default limit of these job templates (when the VM is deployed)
+openshift_openscap_compliance_platform_set_limit: false
+openshift_openscap_compliance_platform_job_templates:
+  - OpenSCAP compliance | Scan hosts
+  - OpenSCAP compliance | Remediate hosts
+# Create an AAP machine credential with the VM's generated SSH key (for running jobs against the VM only)
+openshift_openscap_compliance_platform_machine_credential: false
+openshift_openscap_compliance_platform_machine_credential_name: OpenSCAP compliance - baseline virtual machine
+openshift_openscap_compliance_platform_organization: Default
+# AAP URL and token; empty = aap_hostname / aap_token (Red Hat Ansible Automation Platform credential)
+openshift_openscap_compliance_platform_url: ""
+openshift_openscap_compliance_platform_token: ""
+
+openshift_openscap_compliance_wait_timeout: 900
+...
