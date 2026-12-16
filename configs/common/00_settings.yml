@@ -142,6 +142,8 @@ site_openscap_compliance_report_server: "true"
 site_openscap_compliance_report_server_allowed_cidrs: ""
 site_openscap_compliance_report_server_storage_class: ""
 site_openscap_compliance_report_retention_days: 30
+# Ansible automation portal URL for the report front page's "Remediate" links; empty = no links
+site_openscap_compliance_report_portal_url: ""
 site_openscap_compliance_baseline_vm_releases: ""
 site_openscap_compliance_baseline_vm_rhel9_name: compliance-baseline-rhel9
 site_openscap_compliance_baseline_vm_rhel10_name: compliance-baseline-rhel10

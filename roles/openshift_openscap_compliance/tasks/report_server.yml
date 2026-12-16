@@ -5,6 +5,23 @@
       {{ (openshift_openscap_compliance_report_server_allowed_cidrs | default('', true)
           | regex_replace('[,\s]+', ' ')).split(' ') | select | list }}
 
+# Same entity name rules as the portal's catalog (lowercase; @ & / spelled out; other characters to single hyphens)
+- name: Report server | Build the httpd and front page configuration
+  ansible.builtin.set_fact:
+    __openscap_httpd_config: "{{ lookup('ansible.builtin.template', 'report-httpd.conf.j2') }}"
+    __openscap_frontend_config:
+      title: "{{ openshift_openscap_compliance_report_title }}"
+      remediate_template: "{{ openshift_openscap_compliance_report_remediate_job_template }}"
+      remediate_url: >-
+        {{ '' if (openshift_openscap_compliance_report_portal_url | default('', true) | length == 0)
+           else (openshift_openscap_compliance_report_portal_url | regex_replace('/+$', '')
+                 ~ '/self-service/create/templates/' ~ openshift_openscap_compliance_report_portal_namespace ~ '/'
+                 ~ (openshift_openscap_compliance_report_portal_template_entity_name | default('', true)
+                    or (openshift_openscap_compliance_report_remediate_job_template | lower
+                        | replace('@', '-at-') | replace('&', '-amp-') | replace('/', '-sls-')
+                        | regex_replace('[_\\s]+', '-') | regex_replace('[^a-z0-9-]', '') | regex_replace('-+', '-')
+                        | regex_replace('^-|-$', '')))) }}
+
 - name: Report server | Apply the volume, Deployment, Service and Route
   redhat.openshift.k8s:  # noqa: fqcn[canonical]
     state: present

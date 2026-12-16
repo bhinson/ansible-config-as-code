@@ -38,6 +38,17 @@ openshift_openscap_compliance_report_server_resources:
 openshift_openscap_compliance_report_retention_days: 30
 openshift_openscap_compliance_report_retention_schedule: "17 3 * * *"
 openshift_openscap_compliance_report_retention_image: registry.redhat.io/ubi9/ubi-minimal:latest
+# Front page title
+openshift_openscap_compliance_report_title: OpenSCAP compliance reports
+# "Remediate" links on the front page open this job template's launch page in Ansible automation portal, with the
+# hosts and baseline filled in: <portal URL>/self-service/create/templates/<namespace>/<template entity name>.
+# Empty portal URL = no links. The entity name is the job template name in lowercase with runs of other characters
+# turned into hyphens (portal default, one AAP organization); with the portal's multi-organization mode set the
+# namespace (aap-<organization ID>) and the entity name (aap-jt-<job template ID>) here.
+openshift_openscap_compliance_report_portal_url: ""
+openshift_openscap_compliance_report_remediate_job_template: OpenSCAP compliance | Remediate selected rules
+openshift_openscap_compliance_report_portal_namespace: default
+openshift_openscap_compliance_report_portal_template_entity_name: ""
 # Service account the scan job publishes with (pods get/list, pods/exec create, routes get in this namespace only)
 openshift_openscap_compliance_report_publisher_name: openscap-compliance-report-publisher
 

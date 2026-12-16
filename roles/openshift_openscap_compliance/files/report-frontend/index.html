@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!-- OpenSCAP compliance report index (role openshift_openscap_compliance). Static page: app.js reads the scan folders
+     from the httpd directory listing (/scans/) and each folder's scan.json, written by the scan job. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenSCAP compliance reports</title>
+  <link rel="stylesheet" href="/_report/style.css">
+  <script src="/_report/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <h1 id="title">OpenSCAP compliance reports</h1>
+      <p class="subtitle">Security baseline scans, newest first. Each host links to its full OpenSCAP report.</p>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="toolbar">
+      <input id="filter" type="search" placeholder="Filter by host or baseline" aria-label="Filter by host or baseline">
+      <span id="count" class="muted"></span>
+    </div>
+    <div id="scans"><p class="muted">Loading scans...</p></div>
+  </main>
+  <footer class="wrap muted">
+    <a href="/scans/">All scan folders</a>
+  </footer>
+</body>
+</html>

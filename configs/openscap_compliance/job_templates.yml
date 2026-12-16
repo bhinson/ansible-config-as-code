@@ -74,6 +74,14 @@ controller_templates__openscap_compliance:
           max: 3650
           required: true
           default: "{{ site_openscap_compliance_report_retention_days }}"
+        - question_name: Automation portal URL for Remediate links
+          question_description: >-
+            Ansible automation portal URL; the report front page then links each scan and host to the launch page of
+            "OpenSCAP compliance | Remediate selected rules" with the hosts and baseline filled in. Empty = no links
+          variable: openshift_openscap_compliance_report_portal_url
+          type: text
+          required: false
+          default: "{{ site_openscap_compliance_report_portal_url }}"
         - question_name: Baseline virtual machines to deploy
           question_description: >-
             One RHEL virtual machine (OpenShift Virtualization) per selected release, which gets the configuration

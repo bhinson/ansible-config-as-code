@@ -1,0 +1,18 @@
+# Scan folders (persistent volume): reports at /<folder>/, directory listing at /scans/ for the front page
+<Directory "/var/www/html">
+    Options +Indexes
+    IndexOptions FancyIndexing HTMLTable NameWidth=* SuppressDescription FoldersFirst
+    IndexOrderDefault Descending Name
+</Directory>
+Alias "/scans/" "/var/www/html/"
+# Front page (ConfigMap files are symbolic links)
+<Directory "/var/www/frontend">
+    Options FollowSymLinks
+    AllowOverride None
+    Require all granted
+</Directory>
+Alias "/_report/" "/var/www/frontend/"
+AliasMatch "^/(index\.html)?$" "/var/www/frontend/index.html"
+<LocationMatch "^/(index\.html)?$|^/_report/|/scan\.json$">
+    Header set Cache-Control "no-cache"
+</LocationMatch>

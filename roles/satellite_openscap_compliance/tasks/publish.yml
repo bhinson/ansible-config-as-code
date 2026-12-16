@@ -1,5 +1,5 @@
 ---
-# Copy this scan's folder (one HTML report per host plus summary.html) into the report web server with
+# Copy this scan's folder (one HTML report per host, summary.html and scan.json for the front page) into the report web server with
 # kubernetes.core.k8s_cp (needs tar in the image; parent folders are created by tar). httpd lists the folders, and a
 # CronJob of the install role deletes old ones. Cluster access: K8S_AUTH_* (credential "OpenSCAP compliance - report
 # publisher": a service account that may only read pods and the Route and exec into pods in that namespace).
@@ -31,6 +31,25 @@
         src: scan_summary.html.j2
         dest: "{{ __openscap_report_dir.path }}/summary.html"
         mode: "0644"
+      check_mode: false
+
+    # Read by the report front page (role openshift_openscap_compliance): baseline and per-host results of this scan
+    - name: Publish | Write the scan data for the front page
+      ansible.builtin.copy:
+        content: >-
+          {{ {'folder': __openscap_scan_folder, 'time': __openscap_scan_time,
+              'job_id': tower_job_id | default(''), 'profile': __openscap_profile_short,
+              'profile_id': __openscap_profile_id, 'profile_label': __openscap_profile_label,
+              'summary': __openscap_counts | trim, 'hosts': __openscap_scan_hosts} | to_nice_json(indent=2) }}
+        dest: "{{ __openscap_report_dir.path }}/scan.json"
+        mode: "0644"
+      vars:
+        # The per-host HTML report as a path relative to the scan folder
+        __openscap_scan_hosts: >-
+          {% set __hosts = [] %}{% for __row in __openscap_summary_rows %}{% set _ = __hosts.append({'host': __row.host,
+          'status': __row.status, 'passed': __row.passed, 'failed': __row.failed, 'othered': __row.othered,
+          'compliant': __row.compliant, 'satellite_report': __row.satellite_report,
+          'report': (__row.host ~ '.html') if __row.web_report | length > 0 else ''}) %}{% endfor %}{{ __hosts }}
       check_mode: false
 
     - name: Publish | Copy the scan folder into the report web server

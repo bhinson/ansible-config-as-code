@@ -1,7 +1,10 @@
-# Report web server for OpenSCAP scan reports: UBI httpd serving a persistent volume with directory listing (newest
-# first). The scan job copies each scan's folder <date>-<time>-<profile>/ (one HTML report per host + summary.html) into
-# /var/www/html with kubernetes.core.k8s_cp as the publisher service account, which may only read pods and Routes and
-# exec into pods in this namespace. The retention CronJob deletes scan folders older than the retention.
+# Report web server for OpenSCAP scan reports: UBI httpd serving a persistent volume. The scan job copies each scan's
+# folder <date>-<time>-<profile>[-job<ID>]/ (one HTML report per host, summary.html, scan.json) into /var/www/html with
+# kubernetes.core.k8s_cp as the publisher service account, which may only read pods and Routes and exec into pods in
+# this namespace. The retention CronJob deletes scan folders older than the retention.
+# Front page: a static index (ConfigMap <name>-frontend, served at / and /_report/) that lists the scans newest first
+# from the directory listing at /scans/ (the same volume) and each folder's scan.json, so it needs no regeneration
+# when folders are added or deleted.
 # No sign-in (design choice): anyone who reaches the Route can read the reports; limit it with the source address
 # allowlist, or put an OpenShift OAuth proxy in front of httpd.
 apiVersion: v1
@@ -13,13 +16,27 @@ metadata:
     app.kubernetes.io/name: {{ openshift_openscap_compliance_report_server_name }}
     app.kubernetes.io/part-of: openscap-compliance
 data:
-  # Replaces the image's welcome.conf, which shows the httpd test page instead of a listing of the document root
+  # Replaces the image's welcome.conf (httpd test page)
   welcome.conf: |
-    <Directory "/var/www/html">
-        Options +Indexes
-        IndexOptions FancyIndexing HTMLTable NameWidth=* SuppressDescription FoldersFirst
-        IndexOrderDefault Descending Name
-    </Directory>
+{{ __openscap_httpd_config | indent(4, true) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ openshift_openscap_compliance_report_server_name }}-frontend
+  namespace: {{ openshift_openscap_compliance_namespace }}
+  labels:
+    app.kubernetes.io/name: {{ openshift_openscap_compliance_report_server_name }}
+    app.kubernetes.io/part-of: openscap-compliance
+data:
+  index.html: |
+{{ lookup('ansible.builtin.file', 'report-frontend/index.html') | indent(4, true) }}
+  style.css: |
+{{ lookup('ansible.builtin.file', 'report-frontend/style.css') | indent(4, true) }}
+  app.js: |
+{{ lookup('ansible.builtin.file', 'report-frontend/app.js') | indent(4, true) }}
+  config.json: |
+{{ __openscap_frontend_config | to_nice_json(indent=2) | indent(4, true) }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -59,6 +76,9 @@ spec:
       labels:
         app.kubernetes.io/name: {{ openshift_openscap_compliance_report_server_name }}
         app.kubernetes.io/part-of: openscap-compliance
+      annotations:
+        # A changed httpd configuration (subPath mount, not refreshed in a running pod) restarts the pod
+        openscap-compliance/httpd-config-hash: "{{ __openscap_httpd_config | hash('sha256') }}"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -85,6 +105,9 @@ spec:
             - name: httpd-config
               mountPath: /etc/httpd/conf.d/welcome.conf
               subPath: welcome.conf
+            - name: frontend
+              mountPath: /var/www/frontend
+              readOnly: true
       volumes:
         - name: reports
           persistentVolumeClaim:
@@ -92,6 +115,9 @@ spec:
         - name: httpd-config
           configMap:
             name: {{ openshift_openscap_compliance_report_server_name }}-httpd
+        - name: frontend
+          configMap:
+            name: {{ openshift_openscap_compliance_report_server_name }}-frontend
 ---
 apiVersion: v1
 kind: Service
