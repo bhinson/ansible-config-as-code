@@ -71,13 +71,17 @@
 
     # The playbooks' guard tasks test ansible_check_mode, which a task-level check mode (include apply) doesn't set and
     # which can't be overridden, so they test __openscap_check_mode instead. Rules the tailoring deselects (passwordless
-    # sudo for the automation user) are left out, like in the scan. With selected rules, only their tasks are kept.
+    # sudo for the automation user) are left out, like in the scan. With selected rules, only their tasks are kept,
+    # plus one copy of each fact-gathering task (tag always) they depend on.
     - name: Remediate | Convert the playbook to a tasks file
       ansible.builtin.copy:
         content: >-
-          {% set __kept = [] %}{% for __task in __openscap_play.tasks | default([]) %}{% set __tags = __task.tags | default([]) %}{% if
-          __tags | intersect(__openscap_skipped_rules) | length == 0 and (__openscap_selected_rules | length == 0
-          or __tags | intersect(__openscap_selected_rules) | length > 0) %}{% set _ = __kept.append(__task) %}{% endif %}{% endfor %}{{
+          {% set __kept = [] %}{% set __always = [] %}{% for __task in __openscap_play.tasks | default([])
+          %}{% set __tags = __task.tags | default([]) %}{% if __openscap_selected_rules | length > 0 and 'always' in __tags
+          %}{% if __task.name not in __always %}{% set _ = __always.append(__task.name) %}{% set _ = __kept.append(__task)
+          %}{% endif %}{% elif __tags | intersect(__openscap_skipped_rules) | length == 0 and (__openscap_selected_rules
+          | length == 0 or __tags | intersect(__openscap_selected_rules) | length > 0)
+          %}{% set _ = __kept.append(__task) %}{% endif %}{% endfor %}{{
           ([{'name': 'Remediation | Set the baseline variables',
              'ansible.builtin.set_fact': __openscap_play.vars | default({})
                | combine({'__openscap_check_mode': satellite_openscap_compliance_check_only | bool})}]
