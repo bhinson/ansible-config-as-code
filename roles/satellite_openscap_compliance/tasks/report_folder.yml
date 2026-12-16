@@ -16,6 +16,7 @@
   register: __openscap_report_dir
   check_mode: false
   when: satellite_openscap_compliance_publish_reports | bool
+  changed_when: false
 
 - name: Report folder | Read the report web server Route
   kubernetes.core.k8s_info:

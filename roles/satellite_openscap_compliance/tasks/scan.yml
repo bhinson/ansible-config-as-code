@@ -27,7 +27,6 @@
       password: "{{ __satellite_password | default(omit) }}"
       validate_certs: "{{ satellite_openscap_compliance_validate_certs | bool }}"
       ca_path: "{{ __satellite_ca_file.path | default(omit) }}"
-      organization: "{{ satellite_openscap_compliance_organization }}"
   block:
     - name: Scan | Connect to Satellite
       ansible.builtin.include_tasks:

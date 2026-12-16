@@ -30,6 +30,7 @@
         state: directory
       register: __openscap_content_dir
       check_mode: false
+      changed_when: false
 
     - name: Satellite policy major | Fetch the data stream from {{ __openscap_content_source }}
       ansible.builtin.fetch:
@@ -39,6 +40,7 @@
       delegate_to: "{{ __openscap_content_source }}"
       become: true
       check_mode: false
+      changed_when: false
 
     - name: Satellite policy major | Upload the SCAP content
       redhat.satellite.scap_content:
@@ -55,6 +57,7 @@
         state: absent
       when: __openscap_content_dir.path is defined
       check_mode: false
+      changed_when: false
 
 - name: Satellite policy major | Read the SCAP content and its profiles
   ansible.builtin.uri:

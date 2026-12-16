@@ -33,6 +33,7 @@
         state: directory
       register: __openscap_host_dir
       check_mode: false
+      changed_when: false
 
     - name: Remediate failed rules | Copy the ARF report to the host
       ansible.builtin.copy:
@@ -40,6 +41,7 @@
         dest: "{{ __openscap_host_dir.path }}/arf.xml.bz2"
         mode: "0600"
       check_mode: false
+      changed_when: false
 
     - name: Remediate failed rules | Generate the remediation playbook for the failed rules
       ansible.builtin.command:
@@ -55,6 +57,7 @@
         dest: "{{ __openscap_remediation_dir.path }}/{{ inventory_hostname }}-playbook.yml"
         flat: true
       check_mode: false
+      changed_when: false
   always:
     - name: Remediate failed rules | Remove the temporary folder on the host
       ansible.builtin.file:

@@ -6,4 +6,5 @@
     flat: true
     fail_on_missing: true
   check_mode: false
+  changed_when: false
 ...

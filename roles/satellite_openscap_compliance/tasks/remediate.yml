@@ -40,6 +40,7 @@
       run_once: true
       delegate_to: localhost
       check_mode: false
+      changed_when: false
 
     # Needed for the playbooks and oscap even in check-only mode (the scan installs it too)
     - name: Remediate | Install the SCAP Security Guide
@@ -66,6 +67,7 @@
              | from_yaml | first }}
       delegate_to: localhost
       check_mode: false
+      changed_when: false
 
     - name: Remediate | Apply the baseline ({{ 'check only' if satellite_openscap_compliance_check_only | bool else 'changing the host' }})
       ansible.builtin.include_tasks:
