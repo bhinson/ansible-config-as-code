@@ -64,6 +64,15 @@ function folderTime(folder) {
   return `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)} ${t.slice(0, 2)}:${t.slice(2, 4)} UTC`;
 }
 
+// "2026-12-16 10:16 UTC" (scan.json / folder name) -> the browser's local time, e.g. "Dec 16, 2026, 2:16 AM PST"
+const LOCAL_TIME = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric",
+  hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+function localTime(utc) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(utc || "");
+  if (!m) return utc || "";
+  return LOCAL_TIME.format(new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0))));
+}
+
 function percent(host) {
   const passed = Number(host.passed), failed = Number(host.failed);
   if (!Number.isFinite(passed) || !Number.isFinite(failed) || passed + failed === 0) return null;
@@ -81,10 +90,10 @@ function normalize(folder, raw) {
     const name = FOLDER.exec(folder + "/")[3];
     const job = /-job(\d+)$/.exec(name);
     const profile = name.replace(/-job\d+$/, "").replace(/-selected$/, "");
-    return { folder, time: folderTime(folder), baseline: profile.replace(/_/g, " ").toUpperCase(), profile,
+    return { folder, time: localTime(folderTime(folder)), baseline: profile.replace(/_/g, " ").toUpperCase(), profile,
              selected: /-selected(-job\d+)?$/.test(name), rules: [], job: job ? job[1] : null, hosts: [], raw: null };
   }
-  return { folder, time: raw.time || folderTime(folder), baseline: raw.profile_label || raw.profile || folder,
+  return { folder, time: localTime(raw.time || folderTime(folder)), baseline: raw.profile_label || raw.profile || folder,
            profile: raw.profile_id || raw.profile || "", selected: raw.scope === "selected rules",
            rules: raw.rules || [], job: raw.job_id || null, hosts: raw.hosts || [], summary: raw.summary || "", raw };
 }
@@ -267,7 +276,7 @@ function viewScans() {
     const row = el("tr", {},
       el("td", {}, el("a", { href: scanUrl(scan) }, scan.baseline), el("span", { class: "sub" }, scan.folder)),
       el("td", {}, scopeLabel(scan)),
-      el("td", { class: "hide-small" }, scan.time),
+      el("td", { class: "hide-small nowrap" }, scan.time),
       el("td", { class: "num hide-small" }, scan.raw ? String(scan.hosts.length) : "-"),
       el("td", {}, resultSummary(scan)),
       el("td", { class: "num hide-small" }, scan.job ? "#" + scan.job : "-"),
