@@ -51,6 +51,8 @@ function remediateLink(config, hosts, scan) {
   if (!config.remediate_url || hosts.length === 0) return null;
   const formData = { limit: hosts.join(",") };
   if (scan.profile_label) formData.satellite_openscap_compliance_profile = scan.profile_label;
+  // A selected-rules scan remediates the same rules; otherwise the job template's default rule list stays
+  if (scan.rules && scan.rules.length > 0) formData.satellite_openscap_compliance_selected_rules = scan.rules.join(",");
   const url = config.remediate_url + "?formData=" + encodeURIComponent(JSON.stringify(formData));
   return el("a", { class: "button", href: url, target: "_blank", rel: "noopener",
     title: "Open the job template " + (config.remediate_template || "") + " in the automation portal" }, "Remediate");
@@ -77,13 +79,16 @@ function renderScan(config, folder, scan) {
   const scannedHosts = scan ? (scan.hosts || []).filter((host) => host.compliant !== null && host.compliant !== undefined) : [];
   card.append(el("div", { class: "scan-head" },
     el("h2", {}, title),
+    scan && scan.scope === "selected rules"
+      ? el("span", { class: "badge other", title: (scan.rules || []).join(", ") }, `Selected rules (${(scan.rules || []).length})`)
+      : null,
     el("span", { class: "muted" }, scan && scan.time ? scan.time : folderTime(folder)),
     scan && scan.summary ? el("span", { class: "muted hide-small" }, scan.summary) : null,
     scan && scan.job_id ? el("span", { class: "muted hide-small" }, "job " + scan.job_id) : null,
     el("span", { class: "links" },
       scan ? el("a", { href: base + "summary.html" }, "Summary") : el("a", { href: base }, "Reports"),
       scan ? remediateLink(config, scannedHosts.map((host) => host.host), scan) : null)));
-  const search = [title, folder];
+  const search = [title, folder].concat(scan && scan.rules ? scan.rules : []);
   if (scan && (scan.hosts || []).length > 0) {
     const rows = scan.hosts.map((host) => {
       search.push(host.host);

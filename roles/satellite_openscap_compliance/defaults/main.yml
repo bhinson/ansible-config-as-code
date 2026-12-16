@@ -83,14 +83,20 @@ satellite_openscap_compliance_report_server_name: openscap-compliance-reports
 # The job's calls to the cluster API (K8S_AUTH_* from the OpenShift API credential)
 satellite_openscap_compliance_cluster_validate_certs: true
 
+# --- selected rules (scan and remediation) ---
+# Rule IDs (short SCAP Security Guide IDs, for example sysctl_net_ipv4_conf_all_send_redirects; a list or a comma-separated
+# string) to limit the scan or remediation to; empty = the whole baseline. Each must be part of the baseline.
+#   scan: a Satellite tailoring file "<policy name> - selected rules <hash>" deselects every other rule of the baseline
+#         (policy "<policy name> - selected rules", report folder "...-selected"), so Satellite and the report site show
+#         a regular ARF report with only these rules
+#   remediation: only the SCAP Security Guide playbook tasks tagged with these rule IDs run
+satellite_openscap_compliance_selected_rules: []
+
 # --- remediation ---
 satellite_openscap_compliance_check_only: true
 # profile = every rule of the baseline (SCAP Security Guide playbook); failed_rules = only the rules that failed in the
 # host's latest Satellite ARF report for the baseline
 satellite_openscap_compliance_remediation_scope: profile
-# Rule IDs (short SCAP Security Guide IDs, for example sysctl_net_ipv4_conf_all_send_redirects; a list or a comma-separated
-# string) to limit the remediation to; empty = every rule of the scope. The playbook tasks are tagged with their rule IDs.
-satellite_openscap_compliance_remediation_rules: []
 
 # --- configure (Satellite client repository, optional operating system repositories) ---
 satellite_openscap_compliance_client_major_versions: ["9"]

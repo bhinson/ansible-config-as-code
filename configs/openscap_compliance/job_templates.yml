@@ -285,6 +285,79 @@ controller_templates__openscap_compliance:
           required: true
           default: "true"
 
+  - name: OpenSCAP compliance | Scan selected rules
+    description: >-
+      OpenSCAP compliance scan of only the listed rules of the selected baseline (Satellite tailoring file that
+      deselects the others, policy "... - selected rules"): quick, for demonstrations and staged rollouts together with
+      "OpenSCAP compliance | Remediate selected rules"; ARF reports in Satellite, summary and HTML reports as for a full scan
+    organization: "{{ site_organization }}"
+    project: Configuration as code - ansible-config-as-code
+    playbook: playbooks/openscap_compliance_scan.yml
+    inventory: OpenSCAP compliance - Satellite hosts
+    execution_environment: "{{ site_execution_environment }}"
+    credentials: >-
+      {{ [site_openscap_compliance_machine_credential, 'OpenSCAP compliance - Satellite']
+         + (['OpenSCAP compliance - report publisher'] if site_openscap_compliance_report_server | bool else []) }}
+    become_enabled: true
+    limit: "{{ __openscap_compliance_default_limit }}"
+    ask_limit_on_launch: true
+    survey_enabled: true
+    survey_spec:
+      name: OpenSCAP compliance scan of selected rules
+      description: Inputs for the OpenSCAP compliance scan of selected rules
+      spec:
+        - question_name: Rules
+          question_description: >-
+            Comma-separated SCAP Security Guide rule IDs (as in the scan reports, without the
+            xccdf_org.ssgproject.content_rule_ prefix); each must be part of the baseline
+          variable: satellite_openscap_compliance_selected_rules
+          type: textarea
+          required: true
+          default: "{{ site_openscap_compliance_selected_rules }}"
+        - question_name: Baseline
+          question_description: >-
+            SCAP Security Guide profile; each host uses its own RHEL release's content ("RHEL 9 only" / "RHEL 10 only"
+            profiles skip hosts of the other release)
+          variable: satellite_openscap_compliance_profile
+          type: multiplechoice
+          choices: "{{ site_openscap_compliance_profiles }}"
+          required: true
+          default: "{{ site_openscap_compliance_profile }}"
+        - question_name: Satellite organization
+          variable: satellite_openscap_compliance_organization
+          type: text
+          required: true
+          default: "{{ site_openscap_compliance_satellite_organization }}"
+        - question_name: Keep passwordless sudo for the automation user
+          question_description: >-
+            For the CIS Level 2 and DISA STIG baselines, a Satellite tailoring file deselects the rule that removes
+            NOPASSWD from sudoers (scan and remediation), so these jobs keep working after a remediation
+          variable: satellite_openscap_compliance_tailoring
+          type: multiplechoice
+          choices: ["true", "false"]
+          required: true
+          default: "true"
+        - question_name: Publish the HTML reports to the report web server
+          variable: satellite_openscap_compliance_publish_reports
+          type: multiplechoice
+          choices: ["true", "false"]
+          required: true
+          default: "{{ site_openscap_compliance_report_server }}"
+        - question_name: OpenSCAP proxy host name for the hosts
+          question_description: >-
+            Host name the hosts upload their reports to (the proxy's certificate must cover it); empty = the host name
+            of the proxy's URL in Satellite
+          variable: satellite_openscap_compliance_proxy_host
+          type: text
+          required: false
+          default: "{{ site_openscap_compliance_satellite_proxy_host }}"
+        - question_name: Verify the Satellite certificate
+          variable: satellite_openscap_compliance_validate_certs
+          type: multiplechoice
+          choices: ["true", "false"]
+          required: true
+          default: "true"
+
   - name: OpenSCAP compliance | Remediate hosts
     description: >-
       Apply the selected baseline (SCAP Security Guide Ansible remediation for the SCAP profile, or only the rules that
@@ -376,10 +449,10 @@ controller_templates__openscap_compliance:
           question_description: >-
             Comma-separated SCAP Security Guide rule IDs (as in the scan reports, without the
             xccdf_org.ssgproject.content_rule_ prefix); each must be part of the baseline
-          variable: satellite_openscap_compliance_remediation_rules
+          variable: satellite_openscap_compliance_selected_rules
           type: textarea
           required: true
-          default: "{{ site_openscap_compliance_remediation_rules }}"
+          default: "{{ site_openscap_compliance_selected_rules }}"
         - question_name: Check only (dry run)
           question_description: true = report what would change without changing the hosts
           variable: satellite_openscap_compliance_check_only

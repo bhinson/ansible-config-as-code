@@ -1,11 +1,12 @@
 ---
-# Once, on the controller: scan time and folder name (<date>-<time>-<baseline>[-job<ID>]), a local folder for the HTML
+# Once, on the controller: scan time and folder name (<date>-<time>-<baseline>[-selected][-job<ID>]), a local folder for the HTML
 # reports and, when publishing, the report URL from the web server's Route.
 - name: Report folder | Name the scan
   ansible.builtin.set_fact:
     __openscap_scan_time: "{{ now(utc=true, fmt='%Y-%m-%d %H:%M UTC') }}"
     __openscap_scan_folder: >-
-      {{ now(utc=true, fmt='%Y%m%d-%H%M%S') }}-{{ __openscap_profile_short }}{{ ('-job' ~ tower_job_id) if tower_job_id is defined else '' }}
+      {{ now(utc=true, fmt='%Y%m%d-%H%M%S') }}-{{ __openscap_profile_short }}{{ '-selected' if __openscap_selected_rules | length > 0
+      else '' }}{{ ('-job' ~ tower_job_id) if tower_job_id is defined else '' }}
     __openscap_report_url: ""
 
 - name: Report folder | Create the local report folder

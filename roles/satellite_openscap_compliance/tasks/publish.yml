@@ -40,7 +40,9 @@
           {{ {'folder': __openscap_scan_folder, 'time': __openscap_scan_time,
               'job_id': tower_job_id | default(''), 'profile': __openscap_profile_short,
               'profile_id': __openscap_profile_id, 'profile_label': __openscap_profile_label,
-              'summary': __openscap_counts | trim, 'hosts': __openscap_scan_hosts} | to_nice_json(indent=2) }}
+              'summary': __openscap_counts | trim,
+              'scope': 'selected rules' if __openscap_selected_rules | length > 0 else 'baseline',
+              'rules': __openscap_selected_rules, 'hosts': __openscap_scan_hosts} | to_nice_json(indent=2) }}
         dest: "{{ __openscap_report_dir.path }}/scan.json"
         mode: "0644"
       vars:

@@ -15,6 +15,9 @@
   <h1>OpenSCAP compliance scan</h1>
   <p>Baseline <strong>{{ __openscap_profile_label }}</strong> ({{ __openscap_profile_short }}), {{ __openscap_scan_time }}{% if tower_job_id is defined %},
     Ansible Automation Platform job {{ tower_job_id }}{% endif %}: {{ __openscap_counts }}.</p>
+{% if __openscap_selected_rules | length > 0 %}
+  <p>Selected rules only ({{ __openscap_selected_rules | length }}): {{ __openscap_selected_rules | join(', ') | e }}</p>
+{% endif %}
   <table>
     <tr><th>Host</th><th>Result</th><th>Passed</th><th>Failed</th><th>Other</th><th>Reports</th></tr>
 {% for __row in __openscap_summary_rows %}

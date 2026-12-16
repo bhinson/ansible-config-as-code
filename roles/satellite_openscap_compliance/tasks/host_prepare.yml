@@ -41,4 +41,19 @@
       {{ (ansible_facts.packages['scap-security-guide'] | default([{'version': 'unknown', 'release': ''}]) | first).version }}-{{
          (ansible_facts.packages['scap-security-guide'] | default([{'version': 'unknown', 'release': ''}]) | first).release }}
     __openscap_data_stream: /usr/share/xml/scap/ssg/content/ssg-rhel{{ __openscap_major }}-ds.xml
+
+# Selected rules: the baseline's rules in this host's data stream, for the tailoring that keeps only the selected ones
+- name: Host prepare | List the rules of the baseline
+  ansible.builtin.script:
+    cmd: profile_rules.py {{ __openscap_data_stream | quote }} {{ __openscap_profile_id | quote }}
+    executable: /usr/bin/python3
+  register: __openscap_profile_rules_output
+  changed_when: false
+  check_mode: false
+  when: __openscap_selected_rules | length > 0
+
+- name: Host prepare | Keep the rules of the baseline
+  ansible.builtin.set_fact:
+    __openscap_profile_rules: "{{ __openscap_profile_rules_output.stdout | from_json }}"
+  when: __openscap_selected_rules | length > 0
 ...

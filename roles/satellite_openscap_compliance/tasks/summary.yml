@@ -38,7 +38,9 @@
 - name: Summary | Write the summary lines
   ansible.builtin.set_fact:
     __openscap_summary_lines: >-
-      {{ ['Baseline ' ~ __openscap_profile_label ~ ' (' ~ __openscap_profile_short ~ '): ' ~ __openscap_counts]
+      {{ ['Baseline ' ~ __openscap_profile_label ~ ' (' ~ __openscap_profile_short ~ ')'
+          ~ ((', selected rules ' ~ __openscap_selected_rules | join(', ')) if __openscap_selected_rules | length > 0 else '')
+          ~ ': ' ~ __openscap_counts]
          + (['Reports: ' ~ __openscap_report_url ~ '/'] if __openscap_report_url | length > 0 else [])
          + __openscap_host_lines }}
   vars:
@@ -57,6 +59,7 @@
     data:
       openscap_compliance_profile: "{{ __openscap_profile_short }}"
       openscap_compliance_profile_label: "{{ __openscap_profile_label }}"
+      openscap_compliance_selected_rules: "{{ __openscap_selected_rules }}"
       openscap_compliance_report_url: "{{ __openscap_report_url }}"
       openscap_compliance_hosts: "{{ __openscap_summary_rows }}"
       openscap_compliance_summary: "{{ __openscap_counts }}"

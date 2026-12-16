@@ -24,17 +24,6 @@
       run_once: true
       delegate_to: localhost
 
-    # A list, or a comma/newline-separated string from a survey; full rule IDs (xccdf_org.ssgproject.content_rule_...) work too
-    - name: Remediate | Read the selected rules
-      ansible.builtin.set_fact:
-        __openscap_selected_rules: >-
-          {{ (satellite_openscap_compliance_remediation_rules
-              if satellite_openscap_compliance_remediation_rules is not string
-              else satellite_openscap_compliance_remediation_rules.splitlines() | join(',') | split(','))
-             | map('trim') | select | map('regex_replace', '^xccdf_org[.]ssgproject[.]content_rule_', '') | unique | list }}
-      run_once: true
-      delegate_to: localhost
-
     - name: Remediate | Resolve the baseline
       ansible.builtin.include_tasks:
         file: profile.yml

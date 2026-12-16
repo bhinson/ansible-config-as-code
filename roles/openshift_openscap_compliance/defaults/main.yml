@@ -88,6 +88,7 @@ openshift_openscap_compliance_platform_organization: Default
 openshift_openscap_compliance_platform_set_limit: false
 openshift_openscap_compliance_platform_job_templates:
   - OpenSCAP compliance | Scan hosts
+  - OpenSCAP compliance | Scan selected rules
   - OpenSCAP compliance | Remediate hosts
   - OpenSCAP compliance | Remediate selected rules
 # Create an AAP machine credential with the VMs' SSH key and sudo

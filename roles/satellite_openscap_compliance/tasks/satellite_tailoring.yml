@@ -1,13 +1,44 @@
 ---
-# Tailoring file "<policy name> - tailored" for one RHEL major version: the baseline minus
-# satellite_openscap_compliance_tailoring_deselect_rules. Uploaded once (an existing file is kept; delete it in Satellite
-# to upload a changed rule list). Sets __openscap_tailoring_ids (file_id, profile_id) for the policy.
+# Tailoring file for one RHEL major version, a profile that extends the baseline and deselects:
+#   - satellite_openscap_compliance_tailoring_deselect_rules (passwordless sudo kept, cis/stig): "<policy name> - tailored"
+#   - with selected rules, every other rule of the baseline (as listed from the host's data stream):
+#     "<policy name> <hash of the deselected rules>", so another rule list or SCAP Security Guide version gets a new file
+# Uploaded once per name (an existing file is kept). Sets __openscap_tailoring_ids (file_id, profile_id) for the policy.
+- name: Satellite tailoring | Check the selected rules against the baseline
+  ansible.builtin.assert:
+    that: __openscap_unknown_rules | length == 0
+    fail_msg: >-
+      Not in {{ hostvars[__openscap_content_source].__openscap_profile_label }} for RHEL {{ __openscap_policy_major }}{{
+      ' (or deselected to keep passwordless sudo)' if __openscap_tailoring_sudo | bool else '' }}:
+      {{ __openscap_unknown_rules | join(', ') }}
+    quiet: true
+  vars:
+    __openscap_unknown_rules: >-
+      {{ __openscap_selected_rules | difference(hostvars[__openscap_content_source].__openscap_profile_rules)
+         | union(__openscap_selected_rules | intersect(satellite_openscap_compliance_tailoring_deselect_rules
+                 if __openscap_tailoring_sudo | bool else [])) }}
+  when: __openscap_selected_rules | length > 0
+
 - name: Satellite tailoring | Name the tailoring file and profile
   ansible.builtin.set_fact:
-    __openscap_tailoring_name: "{{ __openscap_policy_name }} - tailored"
-    __openscap_tailoring_short: "{{ hostvars[__openscap_content_source].__openscap_profile_short | replace('-', '_') }}_rhel{{ __openscap_policy_major }}"
+    __openscap_tailoring_deselect: "{{ __openscap_deselect }}"
+    __openscap_tailoring_name: >-
+      {{ __openscap_policy_name }}{{ (' ' ~ (__openscap_deselect | join(',') | hash('sha1'))[:8])
+      if __openscap_selected_rules | length > 0 else ' - tailored' }}
+    __openscap_tailoring_short: >-
+      {{ hostvars[__openscap_content_source].__openscap_profile_short | replace('-', '_') }}_rhel{{ __openscap_policy_major
+      }}{{ ('_selected_' ~ (__openscap_deselect | join(',') | hash('sha1'))[:8]) if __openscap_selected_rules | length > 0 else '' }}
     __openscap_tailored_profile_id: >-
-      {{ hostvars[__openscap_content_source].__openscap_profile_id }}_openscap_compliance_tailored
+      {{ hostvars[__openscap_content_source].__openscap_profile_id }}_openscap_compliance_{{
+      'selected' if __openscap_selected_rules | length > 0 else 'tailored' }}
+    __openscap_tailoring_title: >-
+      {{ hostvars[__openscap_content_source].__openscap_profile_label }} - {{ ('selected rules: '
+      ~ __openscap_selected_rules | join(', ')) if __openscap_selected_rules | length > 0 else 'passwordless sudo kept' }}
+  vars:
+    __openscap_deselect: >-
+      {{ ((hostvars[__openscap_content_source].__openscap_profile_rules | difference(__openscap_selected_rules))
+          if __openscap_selected_rules | length > 0 else [])
+         | union(satellite_openscap_compliance_tailoring_deselect_rules if __openscap_tailoring_sudo | bool else []) | sort }}
 
 - name: Satellite tailoring | Look up the tailoring file
   ansible.builtin.uri:

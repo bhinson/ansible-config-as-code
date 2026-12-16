@@ -10,7 +10,7 @@
       {{ hostvars[__openscap_major_host_list | first].__openscap_ssg_version }}
     __openscap_policy_name: >-
       {{ satellite_openscap_compliance_name_prefix }}{{ hostvars[__openscap_major_host_list | first].__openscap_profile_short }}
-      - RHEL {{ __openscap_policy_major }}
+      - RHEL {{ __openscap_policy_major }}{{ ' - selected rules' if __openscap_selected_rules | length > 0 else '' }}
   vars:
     __openscap_major_host_list: >-
       {{ __openscap_targets | map('extract', hostvars) | selectattr('__openscap_major', 'equalto', __openscap_policy_major)
@@ -88,7 +88,7 @@
     __openscap_host_status: >-
       skipped (baseline {{ hostvars[__openscap_content_source].__openscap_profile_short }} is not in the RHEL
       {{ __openscap_policy_major }} SCAP Security Guide; available: {{ __openscap_content.json.scap_content_profiles
-      | map(attribute='profile_id') | map('regex_replace', '^xccdf_org\\.ssgproject\\.content_profile_', '') | sort | join(', ') }})
+      | map(attribute='profile_id') | map('regex_replace', '^xccdf_org[.]ssgproject[.]content_profile_', '') | sort | join(', ') }})
   delegate_to: "{{ __openscap_skipped_host }}"
   delegate_facts: true
   loop: "{{ __openscap_major_hosts }}"
@@ -112,25 +112,29 @@
       check_mode: false
       when: __openscap_policy_lookup.json.results | length > 0
 
+    # Passwordless sudo kept (cis/stig), and/or only the selected rules
+    - name: Satellite policy major | Decide on the tailoring
+      ansible.builtin.set_fact:
+        __openscap_tailoring_sudo: >-
+          {{ satellite_openscap_compliance_tailoring | bool
+             and hostvars[__openscap_content_source].__openscap_profile_short in satellite_openscap_compliance_tailoring_profiles }}
+
     - name: Satellite policy major | Tailor the baseline
       ansible.builtin.include_tasks: satellite_tailoring.yml
-      when:
-        - satellite_openscap_compliance_tailoring | bool
-        - hostvars[__openscap_content_source].__openscap_profile_short in satellite_openscap_compliance_tailoring_profiles
+      when: __openscap_tailoring_sudo | bool or __openscap_selected_rules | length > 0
 
     - name: Satellite policy major | No tailoring for this baseline
       ansible.builtin.set_fact:
         __openscap_tailoring_ids: {file_id: null, profile_id: null}
-      when: >-
-        not (satellite_openscap_compliance_tailoring | bool)
-        or hostvars[__openscap_content_source].__openscap_profile_short not in satellite_openscap_compliance_tailoring_profiles
+      when: not (__openscap_tailoring_sudo | bool) and __openscap_selected_rules | length == 0
 
     - name: Satellite policy major | Build the policy
       ansible.builtin.set_fact:
         __openscap_policy_body: >-
           {{ {'name': __openscap_policy_name,
               'description': 'Baseline ' ~ hostvars[__openscap_content_source].__openscap_profile_short ~ ' for RHEL '
-                             ~ __openscap_policy_major ~ ', scanned by Ansible Automation Platform jobs (manual deployment)',
+                             ~ __openscap_policy_major ~ (', selected rules only (tailoring file)' if __openscap_selected_rules
+                             | length > 0 else '') ~ ', scanned by Ansible Automation Platform jobs (manual deployment)',
               'deploy_by': 'manual',
               'scap_content_id': __openscap_content_lookup.json.results[0].id | int,
               'scap_content_profile_id': __openscap_content_profile.id | int,

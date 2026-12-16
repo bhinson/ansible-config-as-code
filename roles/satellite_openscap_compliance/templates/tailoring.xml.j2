@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Tailoring of {{ __openscap_profile_id }} for RHEL {{ __openscap_policy_major }}: rules deselected so the automation
-     user keeps passwordless sudo (Ansible Automation Platform jobs become root with it). -->
-<xccdf-1.2:Tailoring xmlns:xccdf-1.2="http://checklists.nist.gov/xccdf/1.2" id="xccdf_org.ssgproject.content_tailoring_openscap_compliance_{{ __openscap_tailoring_short }}">
+<!-- Tailoring of {{ __openscap_profile_id }} for RHEL {{ __openscap_policy_major }}: {{ __openscap_tailoring_title | e }}.
+     Passwordless sudo is kept because Ansible Automation Platform jobs become root with it; selected-rules scans
+     deselect every other rule of the baseline. -->
+<xccdf-1.2:Tailoring xmlns:xccdf-1.2="http://checklists.nist.gov/xccdf/1.2" id="xccdf_org.ssgproject.content_tailoring_openscap_compliance_{{ __openscap_tailoring_short | trim }}">
   <xccdf-1.2:benchmark href="{{ hostvars[__openscap_content_source].__openscap_data_stream }}"/>
   <xccdf-1.2:version time="2026-01-01T00:00:00">1</xccdf-1.2:version>
-  <xccdf-1.2:Profile id="{{ __openscap_tailored_profile_id }}" extends="{{ hostvars[__openscap_content_source].__openscap_profile_id }}">
-    <xccdf-1.2:title>{{ hostvars[__openscap_content_source].__openscap_profile_label | e }} - passwordless sudo kept</xccdf-1.2:title>
-    <xccdf-1.2:description>Deselected: {{ satellite_openscap_compliance_tailoring_deselect_rules | join(', ') }}</xccdf-1.2:description>
-{% for __rule in satellite_openscap_compliance_tailoring_deselect_rules %}
+  <xccdf-1.2:Profile id="{{ __openscap_tailored_profile_id | trim }}" extends="{{ hostvars[__openscap_content_source].__openscap_profile_id }}">
+    <xccdf-1.2:title>{{ __openscap_tailoring_title | trim | e }}</xccdf-1.2:title>
+    <xccdf-1.2:description>{{ ('Selected rules: ' ~ __openscap_selected_rules | join(', ')) if __openscap_selected_rules | length > 0 else ('Deselected: ' ~ __openscap_tailoring_deselect | join(', ')) }}</xccdf-1.2:description>
+{% for __rule in __openscap_tailoring_deselect %}
     <xccdf-1.2:select idref="xccdf_org.ssgproject.content_rule_{{ __rule }}" selected="false"/>
 {% endfor %}
   </xccdf-1.2:Profile>
