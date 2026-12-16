@@ -1,0 +1,44 @@
+---
+# On each host: write the foreman_scap_client configuration from the host's Satellite policy settings and run the scan
+# for the baseline's policy. The client downloads the SCAP content from the OpenSCAP proxy, runs oscap and uploads the
+# ARF report; a scan changes nothing on the host. Failed rules are not an error.
+- name: Host scan | Find the baseline's policy in the host's settings
+  ansible.builtin.set_fact:
+    __openscap_host_policy: >-
+      {{ __openscap_policies_enc[inventory_hostname]
+         | selectattr('profile_id', 'equalto', __openscap_profile_id)
+         | selectattr('id', 'in', __openscap_policy_ids_by_major[__openscap_major] | default([]))
+         | first | default({}) }}
+
+- name: Host scan | Check that the policy is assigned to the host
+  ansible.builtin.assert:
+    that: __openscap_host_policy.id is defined
+    fail_msg: "Satellite returned no policy for {{ __openscap_profile_id }} for this host"
+    quiet: true
+
+- name: Host scan | Configure and run foreman_scap_client
+  become: true
+  block:
+    - name: Host scan | Write the foreman_scap_client configuration
+      ansible.builtin.template:
+        src: foreman_scap_client_config.yaml.j2
+        dest: /etc/foreman_scap_client/config.yaml
+        owner: root
+        group: root
+        mode: "0644"
+
+    # Read-only for the host (oscap evaluates, the client uploads the report), so not reported as a change
+    - name: Host scan | Run the scan and upload the ARF report
+      ansible.builtin.command:
+        cmd: foreman_scap_client ds {{ __openscap_host_policy.id }}
+      register: __openscap_client_run
+      changed_when: false
+      failed_when: false
+
+- name: Host scan | Record the scan result
+  ansible.builtin.set_fact:
+    __openscap_host_status: >-
+      {{ 'scanned' if __openscap_client_run.rc | default(1) == 0
+         else 'scan failed: ' ~ ((__openscap_client_run.stderr | default('') or __openscap_client_run.stdout | default(''))
+                                 | trim | split('\n') | last | default('') | truncate(200)) }}
+...

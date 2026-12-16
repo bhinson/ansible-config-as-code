@@ -1,0 +1,44 @@
+---
+# On each host: the Satellite Client repository (rubygem-foreman_scap_client, which pulls in openscap-scanner) and the
+# SCAP Security Guide (data stream for the Satellite SCAP content, remediation playbooks). The client repository must be
+# in the host's content view environment ("OpenSCAP compliance | Configure Satellite").
+- name: Host prepare | Prepare the host
+  become: true
+  block:
+    - name: Host prepare | List the enabled repositories
+      ansible.builtin.command:
+        cmd: subscription-manager repos --list-enabled
+      register: __openscap_enabled_repositories
+      changed_when: false
+      check_mode: false
+
+    # No certified or validated module manages subscription-manager repositories (community.general.rhsm_repository is
+    # community content)
+    - name: Host prepare | Enable the Satellite Client repository
+      ansible.builtin.command:
+        cmd: subscription-manager repos --enable {{ __openscap_client_repository }}
+      vars:
+        __openscap_client_repository: >-
+          {{ satellite_openscap_compliance_client_repository | replace('{major}', __openscap_major)
+             | replace('{arch}', __openscap_architecture) }}
+      when: __openscap_client_repository not in __openscap_enabled_repositories.stdout
+      changed_when: true
+
+    - name: Host prepare | Install the SCAP client and the SCAP Security Guide
+      ansible.builtin.dnf:
+        name:
+          - "{{ satellite_openscap_compliance_client_package }}"
+          - scap-security-guide
+        state: present
+
+    - name: Host prepare | Read the installed packages
+      ansible.builtin.package_facts:
+        manager: rpm
+
+- name: Host prepare | Keep the SCAP Security Guide version and data stream path
+  ansible.builtin.set_fact:
+    __openscap_ssg_version: >-
+      {{ (ansible_facts.packages['scap-security-guide'] | default([{'version': 'unknown', 'release': ''}]) | first).version }}-{{
+         (ansible_facts.packages['scap-security-guide'] | default([{'version': 'unknown', 'release': ''}]) | first).release }}
+    __openscap_data_stream: /usr/share/xml/scap/ssg/content/ssg-rhel{{ __openscap_major }}-ds.xml
+...

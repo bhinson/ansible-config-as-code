@@ -1,0 +1,64 @@
+---
+# Once, on the controller: pass/fail table in the job output, the same as job artifacts (set_stats; the email notification
+# template and workflows read them), and the HTML reports on the report web server. A non-compliant host doesn't fail
+# the job.
+- name: Summary | Build the summary
+  ansible.builtin.set_fact:
+    __openscap_summary_rows: >-
+      {{ __openscap_summary_rows | default([]) + [{
+           'host': __openscap_host,
+           'status': hostvars[__openscap_host].__openscap_host_status | default('not scanned'),
+           'passed': hostvars[__openscap_host].__openscap_report.passed | default(''),
+           'failed': hostvars[__openscap_host].__openscap_report.failed | default(''),
+           'othered': hostvars[__openscap_host].__openscap_report.othered | default(''),
+           'compliant': (hostvars[__openscap_host].__openscap_report.failed | default(1) | int == 0)
+                        if hostvars[__openscap_host].__openscap_report.id is defined else none,
+           'satellite_report': (__satellite_url ~ '/compliance/arf_reports/' ~ hostvars[__openscap_host].__openscap_report.id)
+                               if hostvars[__openscap_host].__openscap_report.id is defined else '',
+           'web_report': (__openscap_report_url ~ '/' ~ __openscap_host ~ '.html')
+                         if (hostvars[__openscap_host].__openscap_report.id is defined and __openscap_report_url | length > 0)
+                         else ''}] }}
+  loop: "{{ ansible_play_hosts_all }}"
+  loop_control:
+    loop_var: __openscap_host
+
+- name: Summary | Count the results
+  ansible.builtin.set_fact:
+    __openscap_counts: >-
+      {{ __openscap_summary_rows | selectattr('compliant', 'true') | list | length }} compliant,
+      {{ __openscap_summary_rows | selectattr('compliant', 'false') | list | length }} not compliant,
+      {{ __openscap_summary_rows | selectattr('compliant', 'none') | list | length }} without a report
+
+- name: Summary | Publish the HTML reports to the report web server
+  ansible.builtin.include_tasks: publish.yml
+  when:
+    - satellite_openscap_compliance_publish_reports | bool
+    - __openscap_summary_rows | selectattr('satellite_report') | list | length > 0
+
+- name: Summary | Write the summary lines
+  ansible.builtin.set_fact:
+    __openscap_summary_lines: >-
+      {{ ['Baseline ' ~ __openscap_profile_short_name ~ ': ' ~ __openscap_counts]
+         + (['Reports: ' ~ __openscap_report_url ~ '/'] if __openscap_report_url | length > 0 else [])
+         + __openscap_host_lines }}
+  vars:
+    __openscap_host_lines: >-
+      {% set __lines = [] %}{% for __row in __openscap_summary_rows %}{% set _ = __lines.append(__row.host ~ ': '
+      ~ ((('COMPLIANT' if __row.compliant else 'NOT COMPLIANT') ~ ' (passed ' ~ __row.passed ~ ', failed ' ~ __row.failed
+          ~ ', other ' ~ __row.othered ~ ') ' ~ __row.satellite_report) if __row.compliant is not none else __row.status)) %}{%
+      endfor %}{{ __lines }}
+
+- name: Summary | Show the compliance summary
+  ansible.builtin.debug:
+    msg: "{{ __openscap_summary_lines }}"
+
+- name: Summary | Store the summary as job artifacts
+  ansible.builtin.set_stats:
+    data:
+      openscap_compliance_profile: "{{ __openscap_profile_short_name }}"
+      openscap_compliance_report_url: "{{ __openscap_report_url }}"
+      openscap_compliance_hosts: "{{ __openscap_summary_rows }}"
+      openscap_compliance_summary: "{{ __openscap_counts }}"
+      openscap_compliance_summary_lines: "{{ __openscap_summary_lines }}"
+    per_host: false
+...

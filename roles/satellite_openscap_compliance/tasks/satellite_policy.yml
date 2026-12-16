@@ -1,0 +1,102 @@
+---
+# Satellite side of a scan (once, on the controller): OpenSCAP proxy, SCAP content per RHEL major version (uploaded from
+# the SCAP Security Guide of the first host with that version when missing), one "manual" compliance policy per
+# baseline and RHEL version with the target hosts assigned, the hosts' OpenSCAP proxy, and each host's policy settings
+# for foreman_scap_client (GET /api/hosts/:id/policies_enc, the data Satellite's own role would get).
+- name: Satellite policy | Collect the target hosts
+  ansible.builtin.set_fact:
+    __openscap_targets: >-
+      {{ ansible_play_hosts_all | select('in', hostvars) | map('extract', hostvars) | selectattr('__openscap_host_status', 'defined')
+         | selectattr('__openscap_host_status', 'equalto', 'reachable') | map(attribute='inventory_hostname') | list }}
+
+- name: Satellite policy | Find the OpenSCAP proxy
+  ansible.builtin.uri:
+    url: "{{ __satellite_url }}/api/smart_proxies?per_page=100&search={{ 'feature = Openscap' | urlencode }}"
+  register: __openscap_proxies
+  check_mode: false
+
+- name: Satellite policy | Keep the OpenSCAP proxy
+  ansible.builtin.set_fact:
+    __openscap_proxy: >-
+      {{ (__openscap_proxies.json.results | selectattr('name', 'equalto', satellite_openscap_compliance_proxy_name) | list
+          if satellite_openscap_compliance_proxy_name | length > 0 else __openscap_proxies.json.results) | first | default({}) }}
+
+- name: Satellite policy | Check the OpenSCAP proxy
+  ansible.builtin.assert:
+    that: __openscap_proxy.id is defined
+    fail_msg: >-
+      No smart proxy or Capsule with the Openscap feature{{ (' named ' ~ satellite_openscap_compliance_proxy_name)
+      if satellite_openscap_compliance_proxy_name | length > 0 else '' }} (enable the OpenSCAP plug-in on it).
+    quiet: true
+
+- name: Satellite policy | Look up the hosts in Satellite
+  ansible.builtin.uri:
+    url: >-
+      {{ __satellite_url }}/api/hosts?per_page=2&search={{ ('name = "' ~ (hostvars[__openscap_target].foreman | default({})).name
+      | default(hostvars[__openscap_target].ansible_host | default(__openscap_target)) ~ '"') | urlencode }}
+  loop: "{{ __openscap_targets }}"
+  loop_control:
+    loop_var: __openscap_target
+  register: __openscap_host_lookup
+  check_mode: false
+
+- name: Satellite policy | Keep the Satellite hosts
+  ansible.builtin.set_fact:
+    __openscap_satellite_hosts: >-
+      {{ dict(__openscap_host_lookup.results | map(attribute='__openscap_target')
+              | zip(__openscap_host_lookup.results | map(attribute='json') | map(attribute='results') | map('first', default={}))) }}
+
+- name: Satellite policy | Check that every target is registered to Satellite
+  ansible.builtin.assert:
+    that: __openscap_satellite_hosts.values() | selectattr('id', 'undefined') | list | length == 0
+    fail_msg: >-
+      Not found in Satellite: {{ __openscap_satellite_hosts | dict2items | rejectattr('value.id', 'defined')
+      | map(attribute='key') | join(', ') }}
+    quiet: true
+
+- name: Satellite policy | Ensure the SCAP content and policy for each RHEL version
+  ansible.builtin.include_tasks: satellite_policy_major.yml
+  loop: "{{ __openscap_targets | map('extract', hostvars, '__openscap_major') | unique | sort }}"
+  loop_control:
+    loop_var: __openscap_policy_major
+
+- name: Satellite policy | Assign the OpenSCAP proxy to the hosts
+  ansible.builtin.uri:
+    url: "{{ __satellite_url }}/api/hosts/{{ __openscap_satellite_hosts[__openscap_target].id }}"
+    method: PUT
+    body_format: json
+    body: "{{ {'host': {'openscap_proxy_id': __openscap_proxy.id | int}} }}"
+  loop: "{{ __openscap_targets }}"
+  loop_control:
+    loop_var: __openscap_target
+  when: __openscap_satellite_hosts[__openscap_target].openscap_proxy_id | default(none) != __openscap_proxy.id
+  changed_when: true
+
+- name: Satellite policy | Read each host's policy settings for foreman_scap_client
+  ansible.builtin.uri:
+    url: "{{ __satellite_url }}/api/hosts/{{ __openscap_satellite_hosts[__openscap_target].id }}/policies_enc"
+  loop: "{{ __openscap_targets }}"
+  loop_control:
+    loop_var: __openscap_target
+  register: __openscap_enc_lookup
+  check_mode: false
+
+- name: Satellite policy | Keep the policy settings and the OpenSCAP proxy host
+  ansible.builtin.set_fact:
+    __openscap_policies_enc: >-
+      {{ dict(__openscap_enc_lookup.results | map(attribute='__openscap_target')
+              | zip(__openscap_enc_lookup.results | map(attribute='json'))) }}
+    __openscap_proxy_host: >-
+      {{ satellite_openscap_compliance_proxy_host | default('', true) or (__openscap_proxy.url | urlsplit('hostname')) }}
+
+# ARF reports newer than this one come from this scan
+- name: Satellite policy | Find the newest ARF report before the scan
+  ansible.builtin.uri:
+    url: "{{ __satellite_url }}/api/compliance/arf_reports?per_page=1&order={{ 'id DESC' | urlencode }}"
+  register: __openscap_last_report
+  check_mode: false
+
+- name: Satellite policy | Remember the newest ARF report ID
+  ansible.builtin.set_fact:
+    __openscap_last_report_id: "{{ __openscap_last_report.json.results | map(attribute='id') | first | default(0) }}"
+...

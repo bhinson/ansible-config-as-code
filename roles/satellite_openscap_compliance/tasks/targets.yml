@@ -1,0 +1,43 @@
+---
+# Target hosts: reachable (running) RHEL hosts. Unreachable and non-RHEL hosts are reported and leave the play without
+# failing the job.
+- name: Targets | Check that the host is reachable
+  ansible.builtin.wait_for_connection:
+    timeout: 30
+  register: __openscap_connection
+  failed_when: false
+
+- name: Targets | Skip an unreachable host
+  when: __openscap_connection.failed | default(false) or __openscap_connection.msg is defined
+  block:
+    - name: Targets | Record an unreachable host
+      ansible.builtin.set_fact:
+        __openscap_host_status: unreachable (not running or no SSH access)
+
+    - name: Targets | End the play for an unreachable host
+      ansible.builtin.meta: end_host
+
+- name: Targets | Gather the operating system facts
+  ansible.builtin.setup:
+    gather_subset: [min]
+
+- name: Targets | Skip a host that isn't RHEL
+  when: ansible_facts['distribution'] != 'RedHat'
+  block:
+    - name: Targets | Record a host that isn't RHEL
+      ansible.builtin.set_fact:
+        __openscap_host_status: "skipped ({{ ansible_facts['distribution'] }} is not RHEL)"
+
+    - name: Targets | End the play for a host that isn't RHEL
+      ansible.builtin.meta: end_host
+
+- name: Targets | Keep the host's RHEL version
+  ansible.builtin.set_fact:
+    __openscap_host_status: reachable
+    __openscap_major: "{{ ansible_facts['distribution_major_version'] }}"
+    __openscap_architecture: "{{ ansible_facts['architecture'] }}"
+    __openscap_profile_id: >-
+      {{ satellite_openscap_compliance_profile if satellite_openscap_compliance_profile is match('xccdf_')
+         else 'xccdf_org.ssgproject.content_profile_' ~ satellite_openscap_compliance_profile }}
+    __openscap_profile_short: "{{ satellite_openscap_compliance_profile | regex_replace('^xccdf_org\\.ssgproject\\.content_profile_', '') }}"
+...

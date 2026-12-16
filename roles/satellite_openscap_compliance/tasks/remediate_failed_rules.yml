@@ -1,0 +1,65 @@
+---
+# Only the rules that failed in the host's latest ARF report for the baseline's policy (run a scan first)
+- name: Remediate failed rules | Find the host's latest ARF report for the baseline
+  ansible.builtin.uri:
+    url: >-
+      {{ __satellite_url }}/api/compliance/arf_reports?per_page=1&order={{ 'id DESC' | urlencode }}&search={{
+      ('host = "' ~ ((hostvars[inventory_hostname].foreman | default({})).name | default(ansible_host | default(inventory_hostname)))
+       ~ '" and compliance_policy = "' ~ satellite_openscap_compliance_name_prefix ~ __openscap_profile_short ~ ' - RHEL '
+       ~ __openscap_major ~ '"') | urlencode }}
+  register: __openscap_latest_report
+  delegate_to: localhost
+  check_mode: false
+
+- name: Remediate failed rules | Check that a report exists
+  ansible.builtin.assert:
+    that: __openscap_latest_report.json.results | length > 0
+    fail_msg: "No ARF report for this host and baseline in Satellite: run \"OpenSCAP compliance | Scan hosts\" first"
+    quiet: true
+
+- name: Remediate failed rules | Download the ARF report (bzip2)
+  ansible.builtin.uri:
+    url: "{{ __satellite_url }}/api/compliance/arf_reports/{{ __openscap_latest_report.json.results[0].id }}/download"
+    dest: "{{ __openscap_remediation_dir.path }}/{{ inventory_hostname }}-arf.xml.bz2"
+    mode: "0600"
+  delegate_to: localhost
+  check_mode: false
+
+- name: Remediate failed rules | Generate the playbook on the host
+  become: true
+  block:
+    - name: Remediate failed rules | Create a temporary folder on the host
+      ansible.builtin.tempfile:
+        state: directory
+      register: __openscap_host_dir
+      check_mode: false
+
+    - name: Remediate failed rules | Copy the ARF report to the host
+      ansible.builtin.copy:
+        src: "{{ __openscap_remediation_dir.path }}/{{ inventory_hostname }}-arf.xml.bz2"
+        dest: "{{ __openscap_host_dir.path }}/arf.xml.bz2"
+        mode: "0600"
+      check_mode: false
+
+    - name: Remediate failed rules | Generate the remediation playbook for the failed rules
+      ansible.builtin.command:
+        cmd: >-
+          oscap xccdf generate fix --fix-type ansible --output {{ __openscap_host_dir.path }}/playbook.yml
+          {{ __openscap_host_dir.path }}/arf.xml.bz2
+      changed_when: false
+      check_mode: false
+
+    - name: Remediate failed rules | Fetch the playbook
+      ansible.builtin.fetch:
+        src: "{{ __openscap_host_dir.path }}/playbook.yml"
+        dest: "{{ __openscap_remediation_dir.path }}/{{ inventory_hostname }}-playbook.yml"
+        flat: true
+      check_mode: false
+  always:
+    - name: Remediate failed rules | Remove the temporary folder on the host
+      ansible.builtin.file:
+        path: "{{ __openscap_host_dir.path }}"
+        state: absent
+      when: __openscap_host_dir.path is defined
+      check_mode: false
+...

@@ -1,0 +1,72 @@
+---
+# satellite_openscap_compliance: OpenSCAP compliance scans with Red Hat Satellite's compliance features (SCAP content,
+# compliance policies, ARF reports), run on the hosts by Ansible Automation Platform (AAP) jobs instead of Satellite
+# remote execution ("manual" policy deployment: the job installs and configures foreman_scap_client like Satellite's
+# theforeman.foreman_scap_client role and runs it; the client uploads the ARF report to the Satellite OpenSCAP proxy).
+# Entry points (tasks_from): configure.yml (client repository in Satellite), scan.yml, remediate.yml.
+# Satellite connection: satellite_server_url / satellite_username / satellite_password / satellite_ca_certificate (extra
+# variables of the "Red Hat Satellite (configuration as code)" credential) or the variables below.
+
+# --- Satellite connection (empty = the satellite_* credential variables) ---
+satellite_openscap_compliance_server_url: ""
+satellite_openscap_compliance_username: ""
+satellite_openscap_compliance_password: ""
+# PEM certificate authority of the Satellite server; empty = system trust store
+satellite_openscap_compliance_ca_certificate: ""
+satellite_openscap_compliance_validate_certs: true
+satellite_openscap_compliance_organization: ""
+
+# --- scan ---
+# Scan implementation; only "satellite" exists (a plain oscap mode without Satellite may follow)
+satellite_openscap_compliance_scan_mode: satellite
+# SCAP Security Guide profile ID, short form (cis_server_l1) or full XCCDF ID
+satellite_openscap_compliance_profile: cis_server_l1
+# Policy and SCAP content names: "<prefix><profile> - RHEL <major>" and "<prefix>RHEL <major> - SCAP Security Guide <version>"
+satellite_openscap_compliance_name_prefix: "OpenSCAP compliance - "
+# Policy schedule required by Satellite (the job doesn't install the client's cron job; scans run when the job runs)
+satellite_openscap_compliance_policy_period: weekly
+satellite_openscap_compliance_policy_weekday: sunday
+# OpenSCAP proxy (smart proxy or Capsule with the Openscap feature); empty = the first one found
+satellite_openscap_compliance_proxy_name: ""
+# Host name the clients upload to; empty = the proxy URL's host. Set it when the hosts reach the proxy under another
+# name (the proxy certificate must cover it).
+satellite_openscap_compliance_proxy_host: ""
+satellite_openscap_compliance_proxy_port: 9090
+# Let oscap download remote resources (for example OVAL feeds) on hosts with internet access
+satellite_openscap_compliance_fetch_remote_resources: false
+# Seconds to wait for the uploaded ARF report to appear in Satellite
+satellite_openscap_compliance_report_wait: 300
+# Satellite Client repository per RHEL major version (provides rubygem-foreman_scap_client)
+satellite_openscap_compliance_client_repository: satellite-client-6-for-rhel-{major}-{arch}-rpms
+satellite_openscap_compliance_client_package: rubygem-foreman_scap_client
+
+# --- reports ---
+satellite_openscap_compliance_publish_reports: false
+satellite_openscap_compliance_report_server_namespace: openscap-compliance
+satellite_openscap_compliance_report_server_name: openscap-compliance-reports
+# The job's calls to the cluster API (K8S_AUTH_* from the OpenShift API credential)
+satellite_openscap_compliance_cluster_validate_certs: true
+
+# --- remediation ---
+satellite_openscap_compliance_check_only: true
+# profile = every rule of the baseline (SCAP Security Guide playbook); failed_rules = only the rules that failed in the
+# host's latest Satellite ARF report for the baseline
+satellite_openscap_compliance_remediation_scope: profile
+
+# --- configure (Satellite client repository, optional operating system repositories) ---
+satellite_openscap_compliance_client_major_versions: ["9"]
+# RHEL major versions whose BaseOS and AppStream repositories are also enabled and synchronized (download policy = the
+# Satellite default, normally on demand), for example ["10"] when no content view has them yet
+satellite_openscap_compliance_os_major_versions: []
+satellite_openscap_compliance_os_repository_sets:
+  - Red Hat Enterprise Linux {major} for {arch} - BaseOS (RPMs)
+  - Red Hat Enterprise Linux {major} for {arch} - AppStream (RPMs)
+satellite_openscap_compliance_client_architecture: x86_64
+# Repository set and product names; {major} and {arch} are replaced
+satellite_openscap_compliance_client_repository_set: Red Hat Satellite Client 6 for RHEL {major} {arch} (RPMs)
+satellite_openscap_compliance_client_product: Red Hat Enterprise Linux for {arch}
+# Content views that get these repositories (Red Hat repositories of another RHEL version stay hidden from a host:
+# subscription-manager filters them by product tags); a new version is published and promoted to the content view's
+# lifecycle environments only when a repository was added
+satellite_openscap_compliance_content_views: []
+...

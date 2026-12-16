@@ -1,0 +1,9 @@
+---
+- name: Remediate profile | Fetch the SCAP Security Guide playbook for the baseline
+  ansible.builtin.fetch:
+    src: /usr/share/scap-security-guide/ansible/rhel{{ __openscap_major }}-playbook-{{ __openscap_profile_short }}.yml
+    dest: "{{ __openscap_remediation_dir.path }}/{{ inventory_hostname }}-playbook.yml"
+    flat: true
+    fail_on_missing: true
+  check_mode: false
+...

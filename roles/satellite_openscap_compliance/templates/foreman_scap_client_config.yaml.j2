@@ -1,0 +1,27 @@
+# {{ ansible_managed }}
+# foreman_scap_client configuration for Satellite OpenSCAP compliance policies, written by an Ansible Automation
+# Platform job (same layout as Satellite's theforeman.foreman_scap_client role, GPL-3.0). Scans run on demand from the
+# job: foreman_scap_client ds <policy ID>
+
+# Satellite OpenSCAP proxy that receives the ARF reports
+:server: {{ __openscap_proxy_host }}
+:port: {{ satellite_openscap_compliance_proxy_port }}
+:timeout: 60
+:fetch_remote_resources: {{ satellite_openscap_compliance_fetch_remote_resources | bool | lower }}
+:http_proxy_server:
+:http_proxy_port:
+
+# Subscription manager certificates of the registered host
+:ca_file: /etc/rhsm/ca/katello-server-ca.pem
+:host_certificate: /etc/pki/consumer/cert.pem
+:host_private_key: /etc/pki/consumer/key.pem
+
+# Policies (key = Satellite policy ID)
+{% for __policy in __openscap_policies_enc[inventory_hostname] %}
+{{ __policy['id'] }}:
+  :profile: {{ __policy['profile_id'] }}
+  :content_path: {{ __policy['content_path'] }}
+  :download_path: {{ __policy['download_path'] }}
+  :tailoring_path: {{ __policy['tailoring_path'] }}
+  :tailoring_download_path: {{ __policy['tailoring_download_path'] }}
+{% endfor %}

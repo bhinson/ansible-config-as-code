@@ -1,0 +1,108 @@
+---
+# Entry point of "OpenSCAP compliance | Configure Satellite": the Satellite Client repository (rubygem-foreman_scap_client)
+# for each RHEL major version is enabled, synchronized and added to the content views; a content view gets a new
+# version, promoted to the lifecycle environments of its current version, only when the repository was added
+# (Satellite 6.19 Managing security compliance, 5.3/5.4 prerequisites). Runs on localhost.
+- name: Configure | Configure Satellite
+  module_defaults:
+    group/redhat.satellite.satellite:
+      server_url: "{{ __satellite_url | default(omit) }}"
+      username: "{{ __satellite_username | default(omit) }}"
+      password: "{{ __satellite_password | default(omit) }}"
+      validate_certs: "{{ satellite_openscap_compliance_validate_certs | bool }}"
+      ca_path: "{{ __satellite_ca_file.path | default(omit) }}"
+      organization: "{{ satellite_openscap_compliance_organization }}"
+    ansible.builtin.uri:
+      url_username: "{{ __satellite_username | default(omit) }}"
+      url_password: "{{ __satellite_password | default(omit) }}"
+      force_basic_auth: true
+      validate_certs: "{{ satellite_openscap_compliance_validate_certs | bool }}"
+      ca_path: "{{ __satellite_ca_file.path | default(omit) }}"
+  block:
+    - name: Configure | Connect to Satellite
+      ansible.builtin.include_tasks:
+        file: connection.yml
+
+    - name: Configure | Resolve the inputs
+      ansible.builtin.set_fact:
+        __openscap_major_versions: >-
+          {{ (satellite_openscap_compliance_client_major_versions.split(',')
+              if satellite_openscap_compliance_client_major_versions is string
+              else satellite_openscap_compliance_client_major_versions) | map('string') | map('trim') | select | list }}
+        __openscap_content_views: >-
+          {{ (satellite_openscap_compliance_content_views.split(',')
+              if satellite_openscap_compliance_content_views is string
+              else satellite_openscap_compliance_content_views) | map('trim') | select | list }}
+        __openscap_arch: "{{ satellite_openscap_compliance_client_architecture }}"
+        __openscap_os_major_versions: >-
+          {{ (satellite_openscap_compliance_os_major_versions.split(',')
+              if satellite_openscap_compliance_os_major_versions is string
+              else satellite_openscap_compliance_os_major_versions) | map('string') | map('trim') | select | list }}
+
+    # Each entry: repository set name and release version (empty for the client repositories, the major version for
+    # the operating system ones, for example "10")
+    - name: Configure | List the repository sets to enable
+      ansible.builtin.set_fact:
+        __openscap_repository_sets_wanted: >-
+          {% set __sets = [] %}{% for __major in __openscap_major_versions %}{% set _ = __sets.append({'name':
+          satellite_openscap_compliance_client_repository_set | replace('{major}', __major) | replace('{arch}', __openscap_arch),
+          'releasever': ''}) %}{% endfor %}{% for __major in __openscap_os_major_versions %}{% for __set in
+          satellite_openscap_compliance_os_repository_sets %}{% set _ = __sets.append({'name': __set | replace('{major}', __major)
+          | replace('{arch}', __openscap_arch), 'releasever': __major}) %}{% endfor %}{% endfor %}{{ __sets }}
+
+    - name: Configure | Enable the repositories
+      redhat.satellite.repository_set:
+        name: "{{ __openscap_repository_set.name }}"
+        product: "{{ satellite_openscap_compliance_client_product | replace('{arch}', __openscap_arch) }}"
+        # The client sets have no substitutions (one repository); the operating system sets one per release version
+        all_repositories: "{{ true if __openscap_repository_set.releasever | length == 0 else omit }}"
+        repositories: >-
+          {{ [{'releasever': __openscap_repository_set.releasever}]
+             if __openscap_repository_set.releasever | length > 0 else omit }}
+        state: enabled
+      loop: "{{ __openscap_repository_sets_wanted }}"
+      loop_control:
+        loop_var: __openscap_repository_set
+        label: "{{ __openscap_repository_set.name }}"
+
+    - name: Configure | Find the enabled repositories
+      ansible.builtin.uri:
+        url: >-
+          {{ __satellite_url }}/katello/api/repositories?organization_id={{ __satellite_organization_id }}&per_page=50&search={{
+          ('name ~ "' ~ (__openscap_repository_set.name | regex_replace(' \(RPMs\)$', '')) ~ '"') | urlencode }}
+      loop: "{{ __openscap_repository_sets_wanted }}"
+      loop_control:
+        loop_var: __openscap_repository_set
+        label: "{{ __openscap_repository_set.name }}"
+      register: __openscap_client_repositories
+      check_mode: false
+
+    - name: Configure | Keep the repositories
+      ansible.builtin.set_fact:
+        __openscap_wanted_repositories: >-
+          {{ __openscap_client_repositories.results | map(attribute='json') | map(attribute='results') | flatten
+             | selectattr('content_type', 'equalto', 'yum') | list }}
+
+    - name: Configure | Synchronize the repositories
+      redhat.satellite.repository_sync:
+        product: "{{ __openscap_repository.product.name }}"
+        repository: "{{ __openscap_repository.name }}"
+      loop: "{{ __openscap_wanted_repositories }}"
+      loop_control:
+        loop_var: __openscap_repository
+        label: "{{ __openscap_repository.name }}"
+
+    - name: Configure | Add the repositories to the content views
+      ansible.builtin.include_tasks:
+        file: configure_content_view.yml
+      loop: "{{ __openscap_content_views }}"
+      loop_control:
+        loop_var: __openscap_content_view
+  always:
+    - name: Configure | Remove the temporary certificate authority file
+      ansible.builtin.file:
+        path: "{{ __satellite_ca_file.path }}"
+        state: absent
+      when: __satellite_ca_file.path is defined
+      check_mode: false
+...

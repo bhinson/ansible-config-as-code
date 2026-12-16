@@ -127,37 +127,82 @@ site_automation_platform_operator_channel: stable-2.7
 site_openshift_virtual_machine_inventory: "false"
 site_openshift_virtual_machine_inventory_namespaces: ""
 
-# --- openscap_compliance area (work in progress; add the area to site_configuration_areas to use it) ---
-# Install job template survey defaults (role openshift_openscap_compliance): report web server allowed source
-# addresses (comma-separated CIDRs; empty = no restriction) and storage class (empty = cluster default); baseline
-# virtual machine ("true"/"false") and its name, which becomes the default limit of the scan and remediation job
-# templates; its registration: activation key, organization (Satellite label or Red Hat organization ID) and Satellite
-# host name (empty = register to Red Hat); extra SSH public keys (comma-separated).
+# --- openscap_compliance area (add it to site_configuration_areas to use it) ---
+# Install job template survey defaults (role openshift_openscap_compliance): report web server ("true"/"false"), its
+# allowed source addresses (comma-separated CIDRs; empty = all addresses), storage class (empty = cluster default) and
+# report retention in days; baseline virtual machines: the RHEL releases to deploy one for (newline- or comma-separated
+# "RHEL 9" / "RHEL 10"; empty = none) and the VM name per release (the deployed names become the default limit of the
+# scan and remediation job templates), whether to create the AAP machine credential with their SSH key ("true"/"false"),
+# their registration: activation key, organization (Satellite label or Red Hat organization ID) and Satellite host name
+# (empty = register to Red Hat); extra SSH public keys (comma-separated).
+site_openscap_compliance_report_server: "true"
 site_openscap_compliance_report_server_allowed_cidrs: ""
 site_openscap_compliance_report_server_storage_class: ""
-site_openscap_compliance_baseline_vm: "false"
-site_openscap_compliance_baseline_vm_name: compliance-baseline
+site_openscap_compliance_report_retention_days: 30
+site_openscap_compliance_baseline_vm_releases: ""
+site_openscap_compliance_baseline_vm_rhel9_name: compliance-baseline-rhel9
+site_openscap_compliance_baseline_vm_rhel10_name: compliance-baseline-rhel10
+site_openscap_compliance_baseline_vm_machine_credential: "false"
 site_openscap_compliance_baseline_vm_activation_key: ""
 site_openscap_compliance_baseline_vm_registration_organization: ""
 site_openscap_compliance_baseline_vm_registration_server: ""
 site_openscap_compliance_baseline_vm_ssh_authorized_keys: ""
-# Default limit of the scan and remediation job templates; empty = the baseline VM's name when it is deployed, else
+# Default limit of the scan and remediation job templates; empty = the selected baseline VMs' names, else
 # none (every host in the inventory). Users can change it at launch.
 site_openscap_compliance_default_limit: ""
-# Satellite inventory: AAP credential of type "Red Hat Satellite 6", TLS verification and the Satellite host search
-# that selects the scan targets (scoped search syntax).
-site_openscap_compliance_satellite_credential: Satellite
+# Satellite: URL and API user of the credentials "OpenSCAP compliance - Satellite" (jobs) and "... - Satellite inventory"
+# (inventory source; its password/token comes from vaulted_satellite_password), organization, whether the inventory
+# source verifies the Satellite certificate (it has no CA setting), the host search that selects the targets, and the
+# host name the hosts upload reports to (empty = the host name of the OpenSCAP proxy's URL in Satellite).
+site_openscap_compliance_satellite_url: https://satellite.example.com
+site_openscap_compliance_satellite_username: admin
+site_openscap_compliance_satellite_organization: Default Organization
 site_openscap_compliance_satellite_validate_certs: "true"
 site_openscap_compliance_satellite_host_filter: 'os ~ "RedHat" or os ~ "RHEL"'
-# Machine credential (SSH user with sudo) the remediation job template uses on the hosts
-site_openscap_compliance_machine_credential: Linux hosts
-# Baselines offered in the scan and remediation surveys (SCAP Security Guide profile IDs of the RHEL data stream) and
+site_openscap_compliance_satellite_proxy_host: ""
+# "Configure Satellite" survey defaults: content views that get the repositories (comma-separated), the RHEL major
+# versions whose Satellite Client repository is enabled, and those whose BaseOS and AppStream are enabled too
+site_openscap_compliance_satellite_content_views: ""
+site_openscap_compliance_client_major_versions: "9"
+site_openscap_compliance_os_major_versions: ""
+# Machine credential (SSH user with sudo) the scan and remediation job templates use on the hosts: the one the install
+# job template creates with the baseline VMs' key, or an existing machine credential for other hosts
+site_openscap_compliance_machine_credential: OpenSCAP compliance - baseline virtual machine
+# Baselines offered in the scan and remediation surveys (SCAP Security Guide profile IDs of the RHEL 9 data stream) and
 # the default one
-site_openscap_compliance_profiles: [cis_server_l1, cis, ospp, pci-dss, stig, e8, hipaa, anssi_bp28_minimal]
+site_openscap_compliance_profiles:
+  - anssi_bp28_enhanced
+  - anssi_bp28_high
+  - anssi_bp28_intermediary
+  - anssi_bp28_minimal
+  - bsi
+  - ccn_advanced
+  - ccn_basic
+  - ccn_intermediate
+  - cis
+  - cis_server_l1
+  - cis_workstation_l1
+  - cis_workstation_l2
+  - cui
+  - e8
+  - hipaa
+  - ism_o
+  - ospp
+  - pci-dss
+  - stig
+  - stig_gui
 site_openscap_compliance_profile: cis_server_l1
-# Email report survey defaults: "true"/"false" and comma-separated recipients (SMTP settings: phase 2)
+# Email report (AAP notification template, install job template survey defaults): "true"/"false" and comma-separated
+# recipients. SMTP settings for the credential "OpenSCAP compliance - SMTP server" (managed only when email is "true";
+# the password comes from vaulted_smtp_password): host, port, username (empty = no authentication), sender, STARTTLS, SSL.
 site_openscap_compliance_email: "false"
 site_openscap_compliance_email_recipients: ""
+site_openscap_compliance_smtp_host: ""
+site_openscap_compliance_smtp_port: 587
+site_openscap_compliance_smtp_username: ""
+site_openscap_compliance_smtp_sender: ""
+site_openscap_compliance_smtp_use_tls: "true"
+site_openscap_compliance_smtp_use_ssl: "false"
 
 # --- platform_management area (only used when that area is selected) ---
 # Private automation hub base URL (usually the AAP gateway URL); its repositories are served under /api/galaxy/content/.

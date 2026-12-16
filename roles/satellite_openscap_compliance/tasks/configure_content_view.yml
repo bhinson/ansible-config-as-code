@@ -1,0 +1,50 @@
+---
+# One content view (__openscap_content_view): add the client repositories it lacks, then publish a new version and
+# promote it to the lifecycle environments the content view is in (ordered by ID, normally the path order).
+# Unchanged views stay untouched.
+- name: Configure content view | Look up the content view
+  ansible.builtin.uri:
+    url: >-
+      {{ __satellite_url }}/katello/api/content_views?organization_id={{ __satellite_organization_id }}&search={{
+      ('name = "' ~ __openscap_content_view ~ '"') | urlencode }}
+  register: __openscap_content_view_lookup
+  check_mode: false
+
+- name: Configure content view | Check the content view
+  ansible.builtin.assert:
+    that: __openscap_content_view_lookup.json.results | length == 1
+    fail_msg: "Content view not found: {{ __openscap_content_view }}"
+    quiet: true
+
+- name: Configure content view | Read the content view
+  ansible.builtin.uri:
+    url: "{{ __satellite_url }}/katello/api/content_views/{{ __openscap_content_view_lookup.json.results[0].id }}"
+  register: __openscap_content_view_info
+  check_mode: false
+
+- name: Configure content view | Work out the missing repositories
+  ansible.builtin.set_fact:
+    __openscap_view_repository_ids: "{{ __openscap_content_view_info.json.repository_ids | default([]) }}"
+
+- name: Configure content view | Add the repositories, publish and promote
+  when: >-
+    __openscap_wanted_repositories | map(attribute='id') | difference(__openscap_view_repository_ids) | length > 0
+  block:
+    - name: Configure content view | Add the client repositories
+      ansible.builtin.uri:
+        url: "{{ __satellite_url }}/katello/api/content_views/{{ __openscap_content_view_info.json.id }}"
+        method: PUT
+        body_format: json
+        body: >-
+          {{ {'repository_ids': (__openscap_view_repository_ids + (__openscap_wanted_repositories | map(attribute='id') | list))
+              | map('int') | unique | list} }}
+      changed_when: true
+
+    - name: Configure content view | Publish a new version and promote it
+      redhat.satellite.content_view_version:
+        content_view: "{{ __openscap_content_view }}"
+        description: Satellite Client repository added for OpenSCAP compliance scans
+        lifecycle_environments: >-
+          {{ __openscap_content_view_info.json.environments | default([]) | sort(attribute='id') | map(attribute='name')
+             | reject('equalto', 'Library') | list }}
+...

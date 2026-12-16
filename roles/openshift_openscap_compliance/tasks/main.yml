@@ -30,40 +30,36 @@
       ansible.builtin.include_tasks: report_server.yml
       when: openshift_openscap_compliance_report_server | bool
 
-    - name: Main | Deploy the baseline virtual machine
+    - name: Main | Deploy the baseline virtual machines
       ansible.builtin.include_tasks: baseline_vm.yml
-      when: openshift_openscap_compliance_baseline_vm | bool
+      when: __openscap_vms | length > 0
 
-    - name: Main | Update the Ansible Automation Platform job templates and credential
+    - name: Main | Update Ansible Automation Platform
       ansible.builtin.include_tasks: platform.yml
       when: >-
-        (openshift_openscap_compliance_baseline_vm | bool)
-        and ((openshift_openscap_compliance_platform_set_limit | bool)
-             or (openshift_openscap_compliance_platform_machine_credential | bool))
+        ((openshift_openscap_compliance_platform_set_limit | bool) and __openscap_vms | length > 0)
+        or ((openshift_openscap_compliance_platform_machine_credential | bool) and __openscap_vms | length > 0)
+        or ((openshift_openscap_compliance_platform_report_credential | bool)
+            and (openshift_openscap_compliance_report_server | bool))
+        or (openshift_openscap_compliance_email | bool)
 
     - name: Main | Report
       ansible.builtin.debug:
         msg:
           - >-
-            {{ ('Report web server: https://' ~ __openscap_report_host | default('<route host, check mode>'))
+            {{ ('Report web server: https://' ~ __openscap_report_host | default('<route host, check mode>')
+                ~ ' (retention ' ~ openshift_openscap_compliance_report_retention_days ~ ' days)')
                if openshift_openscap_compliance_report_server | bool else 'Report web server: off' }}
           - >-
-            {{ ('Baseline virtual machine ' ~ openshift_openscap_compliance_baseline_vm_name ~ ' (namespace '
-                ~ __openscap_vm_namespace ~ ', SSH host ' ~ __openscap_vm_host | default('-') ~ ', registration '
+            {{ ('Baseline virtual machines: ' ~ (__openscap_vms | map(attribute='name') | join(', ')) ~ ' (namespace '
+                ~ __openscap_vm_namespace ~ ', registration '
                 ~ (('activation key ' ~ openshift_openscap_compliance_baseline_vm_activation_key)
                    if openshift_openscap_compliance_baseline_vm_activation_key | length > 0 else 'off') ~ ')')
-               if openshift_openscap_compliance_baseline_vm | bool else 'Baseline virtual machine: off' }}
+               if __openscap_vms | length > 0 else 'Baseline virtual machines: none selected (existing ones are kept)' }}
           - >-
             {{ ('Default limit of ' ~ openshift_openscap_compliance_platform_job_templates | join(', ') ~ ': '
-                ~ openshift_openscap_compliance_baseline_vm_name)
-               if (openshift_openscap_compliance_baseline_vm | bool and openshift_openscap_compliance_platform_set_limit | bool)
+                ~ __openscap_vms | map(attribute='name') | join(','))
+               if (__openscap_vms | length > 0 and openshift_openscap_compliance_platform_set_limit | bool)
                else 'Job template limits: unchanged' }}
-  always:
-    - name: Main | Remove the temporary certificate authority file
-      ansible.builtin.file:
-        path: "{{ __openscap_ca_file.path }}"
-        state: absent
-      check_mode: false
-      changed_when: false
-      when: __openscap_ca_file.path is defined
+          - "Email report: {{ 'on' if openshift_openscap_compliance_email | bool else 'off' }}"
 ...

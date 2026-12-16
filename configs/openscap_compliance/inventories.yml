@@ -1,0 +1,30 @@
+---
+# Area openscap_compliance: scan and remediation targets = RHEL hosts registered to Red Hat Satellite.
+controller_inventories__openscap_compliance:
+  - name: OpenSCAP compliance - Satellite hosts
+    description: RHEL hosts registered to Red Hat Satellite (scan and remediation targets; synced on launch)
+    organization: "{{ site_organization }}"
+
+controller_inventory_sources__openscap_compliance:
+  - name: OpenSCAP compliance - Satellite hosts (Satellite)
+    description: Hosts from Red Hat Satellite, named by their short host name (ansible_host = the full name)
+    inventory: OpenSCAP compliance - Satellite hosts
+    organization: "{{ site_organization }}"
+    source: satellite6
+    credential: OpenSCAP compliance - Satellite inventory
+    update_on_launch: true
+    overwrite: true
+    source_vars:
+      validate_certs: "{{ site_openscap_compliance_satellite_validate_certs | bool }}"
+      host_filters: "{{ site_openscap_compliance_satellite_host_filter }}"
+      want_hostcollections: false
+      want_params: true
+      # Short names (the documented example of the plugin), so the baseline VM's name works as the limit. The plugin
+      # never sets the host name as a variable (foreman_name doesn't exist), except in the legacy layout: all host
+      # attributes in one dictionary "foreman", so ansible_host = foreman.name (the full name)
+      hostnames:
+        - name.split('.')[0]
+      legacy_hostvars: true
+      compose:
+        ansible_host: foreman.name
+...

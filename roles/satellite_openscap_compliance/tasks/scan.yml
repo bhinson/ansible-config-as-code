@@ -1,0 +1,84 @@
+---
+# Entry point of "OpenSCAP compliance | Scan hosts" (play on the target hosts, become off; host tasks become root
+# themselves, Satellite and cluster tasks run once on the controller):
+#   targets -> host_prepare -> satellite_policy -> host_scan -> results -> summary (+ publish)
+# The AAP limit selects the hosts. Unreachable hosts, failed scans and non-compliant results are reported, not failures.
+- name: Scan | Check the scan mode
+  ansible.builtin.assert:
+    that: satellite_openscap_compliance_scan_mode == 'satellite'
+    fail_msg: "Only the scan mode 'satellite' exists (got {{ satellite_openscap_compliance_scan_mode }})"
+    quiet: true
+  run_once: true
+  delegate_to: localhost
+
+- name: Scan | Run the scan
+  module_defaults:
+    ansible.builtin.uri:
+      url_username: "{{ __satellite_username | default(omit) }}"
+      url_password: "{{ __satellite_password | default(omit) }}"
+      force_basic_auth: true
+      validate_certs: "{{ satellite_openscap_compliance_validate_certs | bool }}"
+      ca_path: "{{ __satellite_ca_file.path | default(omit) }}"
+      headers:
+        Accept: application/json
+    group/redhat.satellite.satellite:
+      server_url: "{{ __satellite_url | default(omit) }}"
+      username: "{{ __satellite_username | default(omit) }}"
+      password: "{{ __satellite_password | default(omit) }}"
+      validate_certs: "{{ satellite_openscap_compliance_validate_certs | bool }}"
+      ca_path: "{{ __satellite_ca_file.path | default(omit) }}"
+      organization: "{{ satellite_openscap_compliance_organization }}"
+  block:
+    - name: Scan | Connect to Satellite
+      ansible.builtin.include_tasks:
+        file: connection.yml
+
+    - name: Scan | Check the target hosts
+      ansible.builtin.include_tasks:
+        file: targets.yml
+
+    - name: Scan | Prepare the hosts
+      ansible.builtin.include_tasks:
+        file: host_prepare.yml
+
+    - name: Scan | Set up the Satellite policy and the hosts
+      ansible.builtin.include_tasks:
+        file: satellite_policy.yml
+        apply:
+          run_once: true
+          delegate_to: localhost
+
+    - name: Scan | Prepare the report folder and URL
+      ansible.builtin.include_tasks:
+        file: report_folder.yml
+        apply:
+          run_once: true
+          delegate_to: localhost
+
+    - name: Scan | Scan the hosts
+      ansible.builtin.include_tasks:
+        file: host_scan.yml
+      when: __openscap_host_status == 'reachable'
+
+    - name: Scan | Read the results
+      ansible.builtin.include_tasks:
+        file: results.yml
+
+    - name: Scan | Summarize and publish
+      ansible.builtin.include_tasks:
+        file: summary.yml
+        apply:
+          run_once: true
+          delegate_to: localhost
+  always:
+    - name: Scan | Remove the temporary files
+      ansible.builtin.file:
+        path: "{{ __openscap_temporary_path }}"
+        state: absent
+      loop: "{{ [__satellite_ca_file.path | default(''), __openscap_report_dir.path | default('')] | select | list }}"
+      loop_control:
+        loop_var: __openscap_temporary_path
+      run_once: true
+      delegate_to: localhost
+      check_mode: false
+...

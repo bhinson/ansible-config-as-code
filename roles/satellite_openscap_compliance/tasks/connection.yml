@@ -1,0 +1,77 @@
+---
+# Satellite connection settings (run once, on the controller). The certificate authority goes to a temporary file that
+# the caller removes (connection_cleanup.yml).
+- name: Connection | Resolve the Satellite connection settings
+  ansible.builtin.set_fact:
+    __satellite_url: >-
+      {{ ((satellite_openscap_compliance_server_url | default('', true) or satellite_server_url | default(''))
+          | regex_replace('^(?!https?://)(.+)$', 'https://\1')) | regex_replace('/+$', '') }}
+    __satellite_username: "{{ satellite_openscap_compliance_username | default('', true) or satellite_username | default('') }}"
+    __satellite_password: "{{ satellite_openscap_compliance_password | default('', true) or satellite_password | default('') }}"
+    __satellite_ca_certificate: >-
+      {{ satellite_openscap_compliance_ca_certificate | default('', true) or satellite_ca_certificate | default('') }}
+  run_once: true
+  delegate_to: localhost
+  no_log: true
+
+- name: Connection | Check the Satellite connection settings
+  ansible.builtin.assert:
+    that:
+      - __satellite_url is match('https://.+')
+      - __satellite_username | length > 0
+      - __satellite_password | length > 0
+      - satellite_openscap_compliance_organization | default('', true) | length > 0
+    fail_msg: >-
+      Attach the credential of type "Red Hat Satellite (configuration as code)" (or set satellite_openscap_compliance_server_url,
+      _username, _password) and give the Satellite organization.
+    quiet: true
+  run_once: true
+  delegate_to: localhost
+
+- name: Connection | Write the Satellite certificate authority to a temporary file
+  when: __satellite_ca_certificate | trim | length > 0
+  run_once: true
+  delegate_to: localhost
+  block:
+    - name: Connection | Create the temporary certificate authority file
+      ansible.builtin.tempfile:
+        suffix: .pem
+      register: __satellite_ca_file
+      check_mode: false
+      changed_when: false
+
+    - name: Connection | Write the certificate authority
+      ansible.builtin.copy:
+        content: "{{ __satellite_ca_certificate | trim }}\n"
+        dest: "{{ __satellite_ca_file.path }}"
+        mode: "0600"
+      check_mode: false
+      changed_when: false
+
+- name: Connection | Look up the organization
+  ansible.builtin.uri:
+    url: "{{ __satellite_url }}/api/organizations?search={{ ('name = \"' ~ satellite_openscap_compliance_organization ~ '\"') | urlencode }}"
+    url_username: "{{ __satellite_username }}"
+    url_password: "{{ __satellite_password }}"
+    force_basic_auth: true
+    validate_certs: "{{ satellite_openscap_compliance_validate_certs | bool }}"
+    ca_path: "{{ __satellite_ca_file.path | default(omit) }}"
+  register: __satellite_organization_lookup
+  run_once: true
+  delegate_to: localhost
+  check_mode: false
+
+- name: Connection | Keep the organization
+  ansible.builtin.assert:
+    that: __satellite_organization_lookup.json.results | length == 1
+    fail_msg: "Satellite organization not found: {{ satellite_openscap_compliance_organization }}"
+    quiet: true
+  run_once: true
+  delegate_to: localhost
+
+- name: Connection | Remember the organization ID
+  ansible.builtin.set_fact:
+    __satellite_organization_id: "{{ __satellite_organization_lookup.json.results[0].id }}"
+  run_once: true
+  delegate_to: localhost
+...

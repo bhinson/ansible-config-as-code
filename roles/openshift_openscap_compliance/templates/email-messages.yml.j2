@@ -1,0 +1,19 @@
+{# Custom notification messages (AAP renders the {{ }} parts at notification time, hence raw). The scan job's
+   set_stats (job artifacts) carry the summary. #}
+{% raw %}
+success:
+  message: "OpenSCAP compliance scan {{ job.id }}: {{ job.artifacts.openscap_compliance_profile | default('') }} ({{ job.status }})"
+  body: |
+    OpenSCAP compliance scan, job {{ job.id }} ({{ job.status }})
+    Baseline: {{ job.artifacts.openscap_compliance_profile | default('') }}
+    {% for line in job.artifacts.openscap_compliance_summary_lines | default([]) %}
+    {{ line }}
+    {% endfor %}
+    Reports: {{ job.artifacts.openscap_compliance_report_url | default('') }}
+    Job: {{ url }}
+error:
+  message: "OpenSCAP compliance scan {{ job.id }} failed"
+  body: |
+    OpenSCAP compliance scan job {{ job.id }} failed ({{ job.status }}).
+    Job: {{ url }}
+{% endraw %}

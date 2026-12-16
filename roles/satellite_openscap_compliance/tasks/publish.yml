@@ -1,0 +1,44 @@
+---
+# Copy this scan's folder (one HTML report per host plus summary.html) into the report web server with
+# kubernetes.core.k8s_cp (needs tar in the image; parent folders are created by tar). httpd lists the folders, and a
+# CronJob of the install role deletes old ones. Cluster access: K8S_AUTH_* (credential "OpenSCAP compliance - report
+# publisher": a service account that may only read pods and the Route and exec into pods in that namespace).
+- name: Publish | Publish the reports
+  module_defaults:
+    group/kubernetes.core.k8s:
+      validate_certs: "{{ satellite_openscap_compliance_cluster_validate_certs | bool }}"
+  block:
+    - name: Publish | Find the report web server pod
+      kubernetes.core.k8s_info:
+        kind: Pod
+        namespace: "{{ satellite_openscap_compliance_report_server_namespace }}"
+        label_selectors:
+          - app.kubernetes.io/name={{ satellite_openscap_compliance_report_server_name }}
+        field_selectors:
+          - status.phase=Running
+      register: __openscap_report_pods
+
+    - name: Publish | Check the report web server pod
+      ansible.builtin.assert:
+        that: __openscap_report_pods.resources | length > 0
+        fail_msg: >-
+          No running report web server pod in namespace {{ satellite_openscap_compliance_report_server_namespace }}
+          (run "OpenSCAP compliance | Install on OpenShift").
+        quiet: true
+
+    - name: Publish | Write the scan summary page
+      ansible.builtin.template:
+        src: scan_summary.html.j2
+        dest: "{{ __openscap_report_dir.path }}/summary.html"
+        mode: "0644"
+      check_mode: false
+
+    - name: Publish | Copy the scan folder into the report web server
+      kubernetes.core.k8s_cp:
+        namespace: "{{ satellite_openscap_compliance_report_server_namespace }}"
+        pod: "{{ __openscap_report_pods.resources[0].metadata.name }}"
+        local_path: "{{ __openscap_report_dir.path }}"
+        remote_path: /var/www/html/{{ __openscap_scan_folder }}
+        no_preserve: true
+        state: to_pod
+...

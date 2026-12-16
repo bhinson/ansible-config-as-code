@@ -1,7 +1,11 @@
 ---
-# Ansible Automation Platform (AAP): the baseline VM's name becomes the default limit of the scan and remediation job
-# templates (users can still change it at launch), and optionally a machine credential with the VM's SSH key.
-# The configure job template sets the same limit from site_openscap_compliance_default_limit; keep them in step.
+# Ansible Automation Platform (AAP):
+#   - the deployed baseline VMs' names (comma-joined) become the default limit of the scan and remediation job templates
+#     (users can still change it at launch); the configure job template sets the same limit from
+#     site_openscap_compliance_default_limit, so keep them in step
+#   - optional machine credential with the VMs' SSH key and sudo
+#   - the report publisher credential (created empty by the configure job template) gets the publisher token
+#   - optional email notification template, attached to the scan job template
 
 - name: Platform | Update Ansible Automation Platform
   module_defaults:
@@ -11,43 +15,48 @@
       validate_certs: "{{ openshift_openscap_compliance_validate_certs | bool }}"
       # The AAP credential injects an empty request timeout environment variable, which the modules can't parse
       request_timeout: 30
+  vars:
+    __openscap_set_limit: "{{ (openshift_openscap_compliance_platform_set_limit | bool) and __openscap_vms | length > 0 }}"
+    __openscap_job_template_names: >-
+      {{ (openshift_openscap_compliance_platform_job_templates if __openscap_set_limit | bool else [])
+         + ([openshift_openscap_compliance_email_job_template] if openshift_openscap_compliance_email | bool else []) }}
   block:
     - name: Platform | Find the job templates
       ansible.builtin.set_fact:
         __openscap_existing_job_templates: >-
           {{ query('ansible.controller.controller_api', 'job_templates',
-                   query_params={'name__in': openshift_openscap_compliance_platform_job_templates | join(',')},
+                   query_params={'name__in': __openscap_job_template_names | unique | join(',')},
                    host=__openscap_platform_url, oauth_token=__openscap_platform_token,
                    verify_ssl=openshift_openscap_compliance_validate_certs | bool, return_all=true)
              | map(attribute='name') | list }}
-      when: openshift_openscap_compliance_platform_set_limit | bool
-
-    # Only existing job templates (the configure job template creates them with the openscap_compliance area)
-    - name: Platform | Set the baseline virtual machine as the default limit
-      ansible.controller.job_template:
-        name: "{{ __openscap_job_template }}"
-        organization: "{{ openshift_openscap_compliance_platform_organization }}"
-        limit: "{{ openshift_openscap_compliance_baseline_vm_name }}"
-        ask_limit_on_launch: true
-        state: present
-      loop: "{{ __openscap_existing_job_templates | default([]) }}"
-      loop_control:
-        loop_var: __openscap_job_template
-      when: openshift_openscap_compliance_platform_set_limit | bool
+      when: __openscap_job_template_names | length > 0
 
     - name: Platform | Report job templates that don't exist yet
       ansible.builtin.debug:
         msg: >-
-          Not found, so their limit is unchanged: {{ openshift_openscap_compliance_platform_job_templates
-          | difference(__openscap_existing_job_templates) | join(', ') }}
+          Not found (apply the openscap_compliance area first), so left unchanged:
+          {{ __openscap_job_template_names | unique | difference(__openscap_existing_job_templates) | join(', ') }}
       when:
-        - openshift_openscap_compliance_platform_set_limit | bool
-        - openshift_openscap_compliance_platform_job_templates | difference(__openscap_existing_job_templates) | length > 0
+        - __openscap_job_template_names | length > 0
+        - __openscap_job_template_names | unique | difference(__openscap_existing_job_templates) | length > 0
+
+    - name: Platform | Set the baseline virtual machines as the default limit
+      ansible.controller.job_template:
+        name: "{{ __openscap_job_template }}"
+        organization: "{{ openshift_openscap_compliance_platform_organization }}"
+        limit: "{{ __openscap_vms | map(attribute='name') | join(',') }}"
+        ask_limit_on_launch: true
+        state: present
+      loop: >-
+        {{ openshift_openscap_compliance_platform_job_templates | intersect(__openscap_existing_job_templates | default([])) }}
+      loop_control:
+        loop_var: __openscap_job_template
+      when: __openscap_set_limit | bool
 
     - name: Platform | Create the machine credential
       ansible.controller.credential:
         name: "{{ openshift_openscap_compliance_platform_machine_credential_name }}"
-        description: SSH key for the OpenSCAP compliance baseline virtual machine
+        description: SSH key for the OpenSCAP compliance baseline virtual machines
         organization: "{{ openshift_openscap_compliance_platform_organization }}"
         credential_type: Machine
         inputs:
@@ -60,13 +69,113 @@
       register: __openscap_platform_credential
       failed_when: false
       no_log: true
-      when: openshift_openscap_compliance_platform_machine_credential | bool
+      when:
+        - openshift_openscap_compliance_platform_machine_credential | bool
+        - __openscap_vms | length > 0
 
     # no_log hides the private key, and with it the error; show only the module's message
     - name: Platform | Stop if the machine credential failed
       ansible.builtin.fail:
         msg: "Machine credential: {{ __openscap_platform_credential.msg | default('failed without a message') }}"
       when:
-        - openshift_openscap_compliance_platform_machine_credential | bool
+        - not ansible_check_mode
+        - __openscap_platform_credential is not skipped
         - __openscap_platform_credential.id is not defined
+
+    - name: Platform | Fill the report publisher credential
+      when:
+        - openshift_openscap_compliance_report_server | bool
+        - openshift_openscap_compliance_platform_report_credential | bool
+        - __openscap_publisher_bearer_token is defined
+      block:
+        - name: Platform | Read the report publisher credential
+          ansible.builtin.set_fact:
+            __openscap_report_credential: >-
+              {{ query('ansible.controller.controller_api', 'credentials',
+                       query_params={'name': openshift_openscap_compliance_platform_report_credential_name},
+                       host=__openscap_platform_url, oauth_token=__openscap_platform_token,
+                       verify_ssl=openshift_openscap_compliance_validate_certs | bool, return_all=true) }}
+            __openscap_api_url: >-
+              {{ openshift_openscap_compliance_api_url | default('', true) or lookup('ansible.builtin.env', 'K8S_AUTH_HOST') }}
+            __openscap_api_ca_file: >-
+              {{ openshift_openscap_compliance_api_ca_file | default('', true)
+                 or lookup('ansible.builtin.env', 'K8S_AUTH_SSL_CA_CERT') }}
+
+        - name: Platform | Report a missing publisher credential
+          ansible.builtin.debug:
+            msg: >-
+              Credential {{ openshift_openscap_compliance_platform_report_credential_name }} not found (apply the
+              openscap_compliance area first); scans can't publish reports until this job runs again.
+          when: __openscap_report_credential | length == 0
+
+        # The token is sent when the URL differs (first fill, other cluster) or the token Secret is new
+        - name: Platform | Set the API URL, token and certificate authority
+          ansible.controller.credential:
+            name: "{{ openshift_openscap_compliance_platform_report_credential_name }}"
+            organization: "{{ __openscap_report_credential[0].summary_fields.organization.name | default(omit) }}"
+            credential_type: "{{ __openscap_report_credential[0].summary_fields.credential_type.name }}"
+            inputs:
+              host: "{{ __openscap_api_url }}"
+              bearer_token: "{{ __openscap_publisher_bearer_token }}"
+              ssl_ca_cert: >-
+                {{ lookup('ansible.builtin.file', __openscap_api_ca_file) if __openscap_api_ca_file | length > 0 else '' }}
+            update_secrets: >-
+              {{ (__openscap_report_credential[0].inputs.host | default('')) != __openscap_api_url }}
+            state: present
+          register: __openscap_platform_report_credential
+          failed_when: false
+          no_log: true
+          when: __openscap_report_credential | length > 0
+
+        - name: Platform | Stop if the report publisher credential failed
+          ansible.builtin.fail:
+            msg: "Report publisher credential: {{ __openscap_platform_report_credential.msg | default('failed without a message') }}"
+          when:
+            - not ansible_check_mode
+            - __openscap_platform_report_credential is not skipped
+            - __openscap_platform_report_credential.id is not defined
+
+    - name: Platform | Create the email notification
+      when: openshift_openscap_compliance_email | bool
+      block:
+        - name: Platform | Create the email notification template
+          ansible.controller.notification_template:
+            name: "{{ openshift_openscap_compliance_email_notification_name }}"
+            description: OpenSCAP compliance scan summary by email
+            organization: "{{ openshift_openscap_compliance_platform_organization }}"
+            notification_type: email
+            notification_configuration:
+              host: "{{ smtp_host }}"
+              port: "{{ smtp_port | int }}"
+              username: "{{ smtp_username | default('') }}"
+              password: "{{ smtp_password | default('') }}"
+              sender: "{{ smtp_sender }}"
+              recipients: "{{ __openscap_email_recipients }}"
+              use_tls: "{{ smtp_use_tls | default(false) | bool }}"
+              use_ssl: "{{ smtp_use_ssl | default(false) | bool }}"
+              timeout: 30
+            messages: "{{ lookup('ansible.builtin.template', 'email-messages.yml.j2') | from_yaml }}"
+            state: present
+          vars:
+            __openscap_email_recipients: >-
+              {{ openshift_openscap_compliance_email_recipients | regex_replace('[,\s]+', ' ') | trim | split(' ') | select | list }}
+          register: __openscap_platform_notification
+          failed_when: false
+          no_log: true
+
+        - name: Platform | Stop if the email notification template failed
+          ansible.builtin.fail:
+            msg: "Email notification template: {{ __openscap_platform_notification.msg | default('failed without a message') }}"
+          when:
+            - not ansible_check_mode
+            - __openscap_platform_notification.id is not defined
+
+        - name: Platform | Attach the email notification to the scan job template
+          ansible.controller.job_template:
+            name: "{{ openshift_openscap_compliance_email_job_template }}"
+            organization: "{{ openshift_openscap_compliance_platform_organization }}"
+            notification_templates_success: ["{{ openshift_openscap_compliance_email_notification_name }}"]
+            notification_templates_error: ["{{ openshift_openscap_compliance_email_notification_name }}"]
+            state: present
+          when: openshift_openscap_compliance_email_job_template in __openscap_existing_job_templates | default([])
 ...

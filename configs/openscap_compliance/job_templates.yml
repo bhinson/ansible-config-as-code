@@ -1,50 +1,35 @@
 ---
-# Area openscap_compliance: OpenSCAP security baseline scans with Red Hat Satellite (compliance policies, SCAP content,
-# ARF reports, remote execution "Run OpenSCAP scans"), driven from Ansible Automation Platform (AAP), plus remediation.
-# WORK IN PROGRESS: only "Install on OpenShift" (role openshift_openscap_compliance) is implemented. The Satellite
-# configuration, scan and remediation playbooks follow (plan: Satellite OpenSCAP documentation pending), so this area
-# isn't in the default site_configuration_areas yet.
+# Area openscap_compliance: OpenSCAP security baseline scans with Red Hat Satellite (SCAP content, compliance policies,
+# ARF reports in Satellite), run on the hosts by Ansible Automation Platform (AAP) jobs, plus remediation.
+# Satellite remote execution isn't used: AAP reaches the hosts over SSH with a machine credential (sudo user).
 #
-# Default limit of the scan and remediation job templates: site_openscap_compliance_default_limit, or the baseline
-# virtual machine's name when site_openscap_compliance_baseline_vm is "true", else none (all hosts in the inventory).
-controller_inventories__openscap_compliance:
-  - name: OpenSCAP compliance - Satellite hosts
-    description: RHEL hosts registered to Red Hat Satellite (scan and remediation targets; synced on launch)
-    organization: "{{ site_organization }}"
-
-controller_inventory_sources__openscap_compliance:
-  - name: OpenSCAP compliance - Satellite hosts (Satellite)
-    description: Hosts from Red Hat Satellite, named by their short host name (ansible_host = the full name)
-    inventory: OpenSCAP compliance - Satellite hosts
-    organization: "{{ site_organization }}"
-    source: satellite6
-    credential: "{{ site_openscap_compliance_satellite_credential }}"
-    update_on_launch: true
-    overwrite: true
-    source_vars:
-      validate_certs: "{{ site_openscap_compliance_satellite_validate_certs | bool }}"
-      host_filters: "{{ site_openscap_compliance_satellite_host_filter }}"
-      want_hostcollections: false
-      want_params: true
-      # Short names (the documented example of the plugin), so the baseline VM's name works as the limit
-      hostnames:
-        - name.split('.')[0]
-      compose:
-        ansible_host: foreman_name
-
+# Default limit of the scan and remediation job templates: site_openscap_compliance_default_limit, or the names of the
+# baseline virtual machines selected in site_openscap_compliance_baseline_vm_releases, else none (all hosts in the
+# inventory). The install job template sets the same limit when it deploys the VMs.
+# Baselines: SCAP Security Guide profile IDs (short form, for example cis_server_l1) from site_openscap_compliance_profiles.
+__openscap_compliance_baseline_vm_releases: >-
+  {{ ((site_openscap_compliance_baseline_vm_releases.splitlines() | join(',')).split(',')
+      if site_openscap_compliance_baseline_vm_releases is string else site_openscap_compliance_baseline_vm_releases)
+     | map('string') | map('regex_replace', '[^0-9]', '') | select | list }}
+__openscap_compliance_default_limit: >-
+  {{ site_openscap_compliance_default_limit | default('', true)
+     or ((([site_openscap_compliance_baseline_vm_rhel9_name] if '9' in __openscap_compliance_baseline_vm_releases else [])
+          + ([site_openscap_compliance_baseline_vm_rhel10_name] if '10' in __openscap_compliance_baseline_vm_releases else []))
+         | join(',')) }}
 controller_templates__openscap_compliance:
   - name: OpenSCAP compliance | Install on OpenShift
     description: >-
-      Report web server for OpenSCAP scan reports and an optional RHEL baseline virtual machine registered to Satellite,
-      the default scan and remediation target (role openshift_openscap_compliance)
+      Report web server for OpenSCAP scan reports (with retention), optional RHEL 9 / RHEL 10 baseline virtual machines
+      registered to Satellite (the default scan and remediation targets), the report publisher credential and the
+      optional email notification (role openshift_openscap_compliance)
     organization: "{{ site_organization }}"
     project: Configuration as code - ansible-config-as-code
     playbook: playbooks/openshift_openscap_compliance.yml
     inventory: Configuration as code - localhost
     execution_environment: "{{ site_execution_environment }}"
-    credentials:
-      - Configuration as code - OpenShift API
-      - Configuration as code - Ansible Automation Platform
+    credentials: >-
+      {{ ['Configuration as code - OpenShift API', 'Configuration as code - Ansible Automation Platform']
+         + (['OpenSCAP compliance - SMTP server'] if site_openscap_compliance_email | bool else []) }}
     survey_enabled: true
     survey_spec:
       name: OpenSCAP compliance install
@@ -60,7 +45,7 @@ controller_templates__openscap_compliance:
           type: multiplechoice
           choices: ["true", "false"]
           required: true
-          default: "true"
+          default: "{{ site_openscap_compliance_report_server }}"
         - question_name: Report web server route hostname
           question_description: Empty = the default, <name>-<namespace>.<apps domain>
           variable: openshift_openscap_compliance_report_server_route_host
@@ -69,8 +54,8 @@ controller_templates__openscap_compliance:
           default: ""
         - question_name: Report web server allowed source addresses
           question_description: >-
-            Comma-separated CIDRs that may open the reports (they show each host's security weaknesses); empty = anyone
-            who reaches the route
+            Comma-separated CIDRs that may open the reports (they show each host's security weaknesses); empty = all
+            addresses
           variable: openshift_openscap_compliance_report_server_allowed_cidrs
           type: text
           required: false
@@ -81,23 +66,40 @@ controller_templates__openscap_compliance:
           type: text
           required: false
           default: "{{ site_openscap_compliance_report_server_storage_class }}"
-        - question_name: Deploy the baseline virtual machine
-          question_description: >-
-            RHEL virtual machine (OpenShift Virtualization) that gets the configuration baseline applied; its name becomes
-            the default limit of the scan and remediation job templates
-          variable: openshift_openscap_compliance_baseline_vm
-          type: multiplechoice
-          choices: ["false", "true"]
+        - question_name: Report retention in days
+          question_description: A daily job deletes scan folders older than this from the report web server
+          variable: openshift_openscap_compliance_report_retention_days
+          type: integer
+          min: 1
+          max: 3650
           required: true
-          default: "{{ site_openscap_compliance_baseline_vm }}"
-        - question_name: Baseline virtual machine name
-          question_description: Lowercase letters, digits and hyphens
-          variable: openshift_openscap_compliance_baseline_vm_name
+          default: "{{ site_openscap_compliance_report_retention_days }}"
+        - question_name: Baseline virtual machines to deploy
+          question_description: >-
+            One RHEL virtual machine (OpenShift Virtualization) per selected release, which gets the configuration
+            baseline applied; their names become the default limit of the scan and remediation job templates. Select
+            none for no VM. Deselecting a release later does not delete its VM (remove it by hand).
+          variable: openshift_openscap_compliance_baseline_vm_releases
+          type: multiselect
+          choices: [RHEL 9, RHEL 10]
+          required: false
+          default: "{{ site_openscap_compliance_baseline_vm_releases }}"
+        - question_name: RHEL 9 baseline virtual machine name
+          question_description: Used only when RHEL 9 is selected above. Lowercase letters, digits and hyphens.
+          variable: openshift_openscap_compliance_baseline_vm_rhel9_name
           type: text
           required: true
-          default: "{{ site_openscap_compliance_baseline_vm_name }}"
+          default: "{{ site_openscap_compliance_baseline_vm_rhel9_name }}"
+        - question_name: RHEL 10 baseline virtual machine name
+          question_description: Used only when RHEL 10 is selected above. Lowercase letters, digits and hyphens.
+          variable: openshift_openscap_compliance_baseline_vm_rhel10_name
+          type: text
+          required: true
+          default: "{{ site_openscap_compliance_baseline_vm_rhel10_name }}"
         - question_name: Baseline virtual machine activation key
-          question_description: Registers the virtual machine with this activation key; empty = no registration
+          question_description: >-
+            Registers the virtual machines with this activation key (its content view needs the repositories of each
+            selected RHEL release); empty = no registration
           variable: openshift_openscap_compliance_baseline_vm_activation_key
           type: text
           required: false
@@ -109,63 +111,120 @@ controller_templates__openscap_compliance:
           required: false
           default: "{{ site_openscap_compliance_baseline_vm_registration_organization }}"
         - question_name: Baseline virtual machine Satellite server
-          question_description: >-
-            Satellite host name: installs its katello-ca-consumer package first and authorizes its remote execution SSH
-            key; empty = register to Red Hat
+          question_description: Satellite host name (installs its katello-ca-consumer package first); empty = register to Red Hat
           variable: openshift_openscap_compliance_baseline_vm_registration_server
           type: text
           required: false
           default: "{{ site_openscap_compliance_baseline_vm_registration_server }}"
         - question_name: Baseline virtual machine extra SSH public keys
-          question_description: >-
-            Comma-separated, for example the public key of the machine credential the remediation job template uses
+          question_description: Comma-separated, for example the public key of another machine credential
           variable: openshift_openscap_compliance_baseline_vm_ssh_authorized_keys
           type: textarea
           required: false
           default: "{{ site_openscap_compliance_baseline_vm_ssh_authorized_keys }}"
-        - question_name: Set the virtual machine as the default limit of the scan and remediation job templates
+        - question_name: Set the virtual machines as the default limit of the scan and remediation job templates
           variable: openshift_openscap_compliance_platform_set_limit
           type: multiplechoice
           choices: ["true", "false"]
           required: true
           default: "true"
-        - question_name: Create a machine credential with the virtual machine's SSH key
-          question_description: Ansible Automation Platform credential "OpenSCAP compliance - baseline virtual machine"
+        - question_name: Create a machine credential with the virtual machines' SSH key
+          question_description: >-
+            Ansible Automation Platform credential "OpenSCAP compliance - baseline virtual machine" (sudo user), for the
+            scan and remediation job templates
           variable: openshift_openscap_compliance_platform_machine_credential
+          type: multiplechoice
+          choices: ["true", "false"]
+          required: true
+          default: "{{ site_openscap_compliance_baseline_vm_machine_credential }}"
+        - question_name: Email the scan report
+          question_description: >-
+            Creates the email notification template "OpenSCAP compliance - email report" (SMTP settings from the
+            SMTP server credential, attached when site_openscap_compliance_email is "true") and attaches it to the
+            scan job template
+          variable: openshift_openscap_compliance_email
           type: multiplechoice
           choices: ["false", "true"]
           required: true
-          default: "false"
-        - question_name: Satellite certificate authority (PEM)
-          question_description: For reading the Satellite remote execution SSH key; empty = system trust store
-          variable: openshift_openscap_compliance_satellite_ca_certificate
-          type: textarea
+          default: "{{ site_openscap_compliance_email }}"
+        - question_name: Email recipients
+          question_description: Comma-separated addresses
+          variable: openshift_openscap_compliance_email_recipients
+          type: text
           required: false
-          default: ""
+          default: "{{ site_openscap_compliance_email_recipients }}"
         - question_name: Verify TLS certificates from this job
-          question_description: The job's calls to the cluster API, Satellite and Ansible Automation Platform
+          question_description: The job's calls to the cluster API and Ansible Automation Platform
           variable: openshift_openscap_compliance_validate_certs
           type: multiplechoice
           choices: ["true", "false"]
           required: true
           default: "true"
 
-  # Survey skeletons (playbooks follow in phase 2, see the area header)
+  - name: OpenSCAP compliance | Configure Satellite
+    description: >-
+      Make the SCAP client package available to the hosts: enable and synchronize the Satellite Client repositories
+      (and optionally a RHEL release's BaseOS and AppStream), add them to the content views, publish and promote
+      (role satellite_openscap_compliance)
+    organization: "{{ site_organization }}"
+    project: Configuration as code - ansible-config-as-code
+    playbook: playbooks/satellite_openscap_compliance.yml
+    inventory: Configuration as code - localhost
+    execution_environment: "{{ site_execution_environment }}"
+    credentials:
+      - OpenSCAP compliance - Satellite
+    survey_enabled: true
+    survey_spec:
+      name: OpenSCAP compliance Satellite configuration
+      description: Inputs for satellite_openscap_compliance (configure)
+      spec:
+        - question_name: Satellite organization
+          variable: satellite_openscap_compliance_organization
+          type: text
+          required: true
+          default: "{{ site_openscap_compliance_satellite_organization }}"
+        - question_name: Content views
+          question_description: Comma-separated content views that get the Satellite Client repository (published and promoted)
+          variable: satellite_openscap_compliance_content_views
+          type: text
+          required: false
+          default: "{{ site_openscap_compliance_satellite_content_views }}"
+        - question_name: RHEL major versions (Satellite Client repository)
+          question_description: Comma-separated, for example 9 or 9,10
+          variable: satellite_openscap_compliance_client_major_versions
+          type: text
+          required: true
+          default: "{{ site_openscap_compliance_client_major_versions }}"
+        - question_name: RHEL major versions that also need BaseOS and AppStream
+          question_description: >-
+            Comma-separated; for releases no content view has yet (for example 10), synchronized with the Satellite's
+            default download policy; empty = none
+          variable: satellite_openscap_compliance_os_major_versions
+          type: text
+          required: false
+          default: "{{ site_openscap_compliance_os_major_versions }}"
+        - question_name: Verify the Satellite certificate
+          variable: satellite_openscap_compliance_validate_certs
+          type: multiplechoice
+          choices: ["true", "false"]
+          required: true
+          default: "true"
+
   - name: OpenSCAP compliance | Scan hosts
     description: >-
-      Run a Satellite OpenSCAP compliance scan with the selected baseline (SCAP profile) on the limited hosts; reports:
-      Satellite ARF report links, pass/fail summary, HTML on the report web server, optional email
+      OpenSCAP compliance scan with the selected baseline (SCAP profile) on the limited hosts: Satellite policy and SCAP
+      content, foreman_scap_client on the hosts uploads the ARF reports to Satellite; pass/fail summary, Satellite links,
+      HTML reports on the report web server (role satellite_openscap_compliance)
     organization: "{{ site_organization }}"
     project: Configuration as code - ansible-config-as-code
     playbook: playbooks/openscap_compliance_scan.yml
     inventory: OpenSCAP compliance - Satellite hosts
     execution_environment: "{{ site_execution_environment }}"
-    credentials:
-      - "{{ site_openscap_compliance_satellite_credential }}"
-      - Configuration as code - OpenShift API
-    limit: >-
-      {{ site_openscap_compliance_default_limit | default('', true)
-         or (site_openscap_compliance_baseline_vm_name if site_openscap_compliance_baseline_vm | bool else '') }}
+    credentials: >-
+      {{ [site_openscap_compliance_machine_credential, 'OpenSCAP compliance - Satellite']
+         + (['OpenSCAP compliance - report publisher'] if site_openscap_compliance_report_server | bool else []) }}
+    become_enabled: true
+    limit: "{{ __openscap_compliance_default_limit }}"
     ask_limit_on_launch: true
     survey_enabled: true
     survey_spec:
@@ -174,29 +233,41 @@ controller_templates__openscap_compliance:
       spec:
         - question_name: Baseline (SCAP profile)
           question_description: SCAP Security Guide profile ID of the RHEL data stream
-          variable: openscap_compliance_profile
+          variable: satellite_openscap_compliance_profile
           type: multiplechoice
           choices: "{{ site_openscap_compliance_profiles }}"
           required: true
           default: "{{ site_openscap_compliance_profile }}"
-        - question_name: Send the email report
-          question_description: Needs the SMTP settings (site settings / notification template)
-          variable: openscap_compliance_email
-          type: multiplechoice
-          choices: ["false", "true"]
+        - question_name: Satellite organization
+          variable: satellite_openscap_compliance_organization
+          type: text
           required: true
-          default: "{{ site_openscap_compliance_email }}"
-        - question_name: Email recipients
-          question_description: Comma-separated addresses
-          variable: openscap_compliance_email_recipients
+          default: "{{ site_openscap_compliance_satellite_organization }}"
+        - question_name: Publish the HTML reports to the report web server
+          variable: satellite_openscap_compliance_publish_reports
+          type: multiplechoice
+          choices: ["true", "false"]
+          required: true
+          default: "{{ site_openscap_compliance_report_server }}"
+        - question_name: OpenSCAP proxy host name for the hosts
+          question_description: >-
+            Host name the hosts upload their reports to (the proxy's certificate must cover it); empty = the host name
+            of the proxy's URL in Satellite
+          variable: satellite_openscap_compliance_proxy_host
           type: text
           required: false
-          default: "{{ site_openscap_compliance_email_recipients }}"
+          default: "{{ site_openscap_compliance_satellite_proxy_host }}"
+        - question_name: Verify the Satellite certificate
+          variable: satellite_openscap_compliance_validate_certs
+          type: multiplechoice
+          choices: ["true", "false"]
+          required: true
+          default: "true"
 
   - name: OpenSCAP compliance | Remediate hosts
     description: >-
-      Apply the selected baseline (SCAP Security Guide Ansible remediation for the SCAP profile) to the limited hosts;
-      check-only mode reports what would change
+      Apply the selected baseline (SCAP Security Guide Ansible remediation for the SCAP profile, or only the rules that
+      failed in each host's latest Satellite ARF report) to the limited hosts; check-only mode reports what would change
     organization: "{{ site_organization }}"
     project: Configuration as code - ansible-config-as-code
     playbook: playbooks/openscap_compliance_remediate.yml
@@ -204,10 +275,9 @@ controller_templates__openscap_compliance:
     execution_environment: "{{ site_execution_environment }}"
     credentials:
       - "{{ site_openscap_compliance_machine_credential }}"
+      - OpenSCAP compliance - Satellite
     become_enabled: true
-    limit: >-
-      {{ site_openscap_compliance_default_limit | default('', true)
-         or (site_openscap_compliance_baseline_vm_name if site_openscap_compliance_baseline_vm | bool else '') }}
+    limit: "{{ __openscap_compliance_default_limit }}"
     ask_limit_on_launch: true
     survey_enabled: true
     survey_spec:
@@ -216,14 +286,14 @@ controller_templates__openscap_compliance:
       spec:
         - question_name: Baseline (SCAP profile)
           question_description: SCAP Security Guide profile ID of the RHEL data stream
-          variable: openscap_compliance_profile
+          variable: satellite_openscap_compliance_profile
           type: multiplechoice
           choices: "{{ site_openscap_compliance_profiles }}"
           required: true
           default: "{{ site_openscap_compliance_profile }}"
         - question_name: Check only (dry run)
           question_description: true = report what would change without changing the hosts
-          variable: openscap_compliance_check_only
+          variable: satellite_openscap_compliance_check_only
           type: multiplechoice
           choices: ["true", "false"]
           required: true
@@ -231,10 +301,21 @@ controller_templates__openscap_compliance:
         - question_name: Remediation scope
           question_description: >-
             profile = every rule of the baseline; failed_rules = only the rules that failed in each host's latest
-            Satellite ARF report
-          variable: openscap_compliance_remediation_scope
+            Satellite ARF report for the baseline (run a scan first)
+          variable: satellite_openscap_compliance_remediation_scope
           type: multiplechoice
           choices: [profile, failed_rules]
           required: true
           default: profile
+        - question_name: Satellite organization
+          variable: satellite_openscap_compliance_organization
+          type: text
+          required: true
+          default: "{{ site_openscap_compliance_satellite_organization }}"
+        - question_name: Verify the Satellite certificate
+          variable: satellite_openscap_compliance_validate_certs
+          type: multiplechoice
+          choices: ["true", "false"]
+          required: true
+          default: "true"
 ...

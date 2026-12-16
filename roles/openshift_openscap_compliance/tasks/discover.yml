@@ -3,15 +3,16 @@
   ansible.builtin.set_fact:
     __openscap_vm_namespace: >-
       {{ openshift_openscap_compliance_baseline_vm_namespace | default('', true) or openshift_openscap_compliance_namespace }}
-    # Survey answers are comma-separated strings
+    # Survey answers: multiple choice = newline-separated, text = comma-separated; "RHEL 10" -> "10"
+    __openscap_vm_releases: >-
+      {{ ((openshift_openscap_compliance_baseline_vm_releases.splitlines() | join(',')).split(',')
+          if openshift_openscap_compliance_baseline_vm_releases is string
+          else openshift_openscap_compliance_baseline_vm_releases)
+         | map('string') | map('lower') | map('regex_replace', '[^0-9]', '') | select | unique | list }}
     __openscap_vm_extra_keys: >-
       {{ (openshift_openscap_compliance_baseline_vm_ssh_authorized_keys.split(',')
           if openshift_openscap_compliance_baseline_vm_ssh_authorized_keys is string
           else openshift_openscap_compliance_baseline_vm_ssh_authorized_keys) | map('trim') | select | list }}
-    __openscap_remote_execution_key_url: >-
-      {{ openshift_openscap_compliance_baseline_vm_remote_execution_key_url | default('', true)
-         or (('https://' ~ openshift_openscap_compliance_baseline_vm_registration_server ~ ':9090/ssh/pubkey')
-             if openshift_openscap_compliance_baseline_vm_registration_server | default('', true) | length > 0 else '') }}
     __openscap_platform_url: >-
       {{ ((openshift_openscap_compliance_platform_url | default('', true) or aap_hostname | default(''))
           | regex_replace('^(?!https?://)(.+)$', 'https://\1')) | regex_replace('/+$', '') }}
@@ -20,39 +21,34 @@
          or ((aap_token.token if aap_token is mapping else aap_token) | default('')) }}
   no_log: true
 
+- name: Discover | List the baseline virtual machines
+  ansible.builtin.set_fact:
+    __openscap_vms: >-
+      {{ ([{'name': openshift_openscap_compliance_baseline_vm_rhel9_name | trim, 'major': '9'}]
+          if '9' in __openscap_vm_releases else [])
+         + ([{'name': openshift_openscap_compliance_baseline_vm_rhel10_name | trim, 'major': '10'}]
+          if '10' in __openscap_vm_releases else []) }}
+
 - name: Discover | Check required inputs
   ansible.builtin.assert:
     that:
-      - openshift_openscap_compliance_baseline_vm_name is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+      - __openscap_vm_releases | difference(['9', '10']) | length == 0
+      - __openscap_vms | map(attribute='name') | reject('match', '^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$') | list | length == 0
+      - __openscap_vms | map(attribute='name') | unique | list | length == __openscap_vms | length
       - >-
         openshift_openscap_compliance_baseline_vm_activation_key | length == 0
         or openshift_openscap_compliance_baseline_vm_registration_organization | length > 0
       - >-
-        not (openshift_openscap_compliance_baseline_vm | bool)
-        or not ((openshift_openscap_compliance_platform_set_limit | bool)
-                or (openshift_openscap_compliance_platform_machine_credential | bool))
+        not ((openshift_openscap_compliance_platform_set_limit | bool)
+             or (openshift_openscap_compliance_platform_machine_credential | bool)
+             or (openshift_openscap_compliance_platform_report_credential | bool
+                 and openshift_openscap_compliance_report_server | bool)
+             or (openshift_openscap_compliance_email | bool))
         or (__openscap_platform_url is match('https?://.+') and __openscap_platform_token | length > 0)
     fail_msg: >-
-      Check the inputs: the VM name must be a DNS label (lowercase letters, digits, hyphens); an activation key needs a
-      registration organization; changing Ansible Automation Platform objects needs its URL and token (attach the
-      Red Hat Ansible Automation Platform credential).
+      Check the inputs: baseline VM releases are RHEL 9 and/or RHEL 10 (got {{ __openscap_vm_releases | join(', ') }});
+      VM names must be distinct DNS labels (lowercase letters, digits, hyphens); an activation key needs a registration
+      organization; changing Ansible Automation Platform objects needs its URL and token (attach the Red Hat Ansible
+      Automation Platform credential).
     quiet: true
-
-- name: Discover | Write the Satellite certificate authority to a temporary file
-  when: openshift_openscap_compliance_satellite_ca_certificate | default('', true) | length > 0
-  block:
-    - name: Discover | Create the temporary certificate authority file
-      ansible.builtin.tempfile:
-        suffix: .pem
-      register: __openscap_ca_file
-      check_mode: false
-      changed_when: false
-
-    - name: Discover | Write the certificate authority
-      ansible.builtin.copy:
-        content: "{{ openshift_openscap_compliance_satellite_ca_certificate | trim }}\n"
-        dest: "{{ __openscap_ca_file.path }}"
-        mode: "0600"
-      check_mode: false
-      changed_when: false
 ...

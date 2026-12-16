@@ -26,7 +26,7 @@
   when: __openscap_allowed_cidrs | length == 0
   changed_when: false
 
-- name: Report server | Wait for the server and write the first index page
+- name: Report server | Wait for the server and read its address
   when: not ansible_check_mode
   block:
     - name: Report server | Wait for the Deployment
@@ -49,37 +49,21 @@
         namespace: "{{ openshift_openscap_compliance_namespace }}"
       register: __openscap_route
 
-    - name: Report server | Find the running pod
+    - name: Report server | Wait for the publisher token
       kubernetes.core.k8s_info:
-        kind: Pod
+        api_version: v1
+        kind: Secret
+        name: "{{ openshift_openscap_compliance_report_publisher_name }}-token"
         namespace: "{{ openshift_openscap_compliance_namespace }}"
-        label_selectors:
-          - app.kubernetes.io/name={{ openshift_openscap_compliance_report_server_name }}
-        field_selectors:
-          - status.phase=Running
-      register: __openscap_report_pods
+      register: __openscap_publisher_token
+      until: (__openscap_publisher_token.resources[0].data.token | default('')) | length > 0
+      retries: 12
+      delay: 5
+      no_log: true
 
-    - name: Report server | Keep the host name and pod
+    - name: Report server | Keep the host name and token
       ansible.builtin.set_fact:
         __openscap_report_host: "{{ __openscap_route.resources[0].spec.host }}"
-        __openscap_report_pod: "{{ __openscap_report_pods.resources[0].metadata.name }}"
-
-    - name: Report server | Check for an index page
-      kubernetes.core.k8s_exec:
-        namespace: "{{ openshift_openscap_compliance_namespace }}"
-        pod: "{{ __openscap_report_pod }}"
-        command: test -f /var/www/html/index.html
-      register: __openscap_index
-      changed_when: false
-      failed_when: false
-
-    # A new volume is empty: httpd shows its test page until the first scan publishes reports
-    - name: Report server | Write the first index page
-      kubernetes.core.k8s_cp:
-        namespace: "{{ openshift_openscap_compliance_namespace }}"
-        pod: "{{ __openscap_report_pod }}"
-        remote_path: /var/www/html/index.html
-        content: "{{ lookup('ansible.builtin.template', 'index.html.j2') }}"
-        state: to_pod
-      when: __openscap_index.rc | default(1) != 0
+        __openscap_publisher_bearer_token: "{{ __openscap_publisher_token.resources[0].data.token | b64decode }}"
+      no_log: true
 ...

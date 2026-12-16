@@ -1,0 +1,87 @@
+---
+# Entry point of "OpenSCAP compliance | Remediate hosts" (play on the target hosts, become off; host tasks become root).
+# The remediation tasks come from the SCAP Security Guide on each host, so they match its RHEL release:
+#   profile      = /usr/share/scap-security-guide/ansible/rhel<major>-playbook-<profile>.yml (every rule)
+#   failed_rules = oscap xccdf generate fix --fix-type ansible from the host's latest Satellite ARF report (failed rules)
+# The generated play's variables and tasks are written to a tasks file on the controller and included with check mode
+# when "check only" is set (the SCAP Security Guide playbooks support check mode).
+- name: Remediate | Remediate the hosts
+  module_defaults:
+    ansible.builtin.uri:
+      url_username: "{{ __satellite_username | default(omit) }}"
+      url_password: "{{ __satellite_password | default(omit) }}"
+      force_basic_auth: true
+      validate_certs: "{{ satellite_openscap_compliance_validate_certs | bool }}"
+      ca_path: "{{ __satellite_ca_file.path | default(omit) }}"
+      headers:
+        Accept: application/json
+  block:
+    - name: Remediate | Check the inputs
+      ansible.builtin.assert:
+        that: satellite_openscap_compliance_remediation_scope in ['profile', 'failed_rules']
+        fail_msg: "Remediation scope must be profile or failed_rules"
+        quiet: true
+      run_once: true
+      delegate_to: localhost
+
+    - name: Remediate | Connect to Satellite
+      ansible.builtin.include_tasks:
+        file: connection.yml
+      when: satellite_openscap_compliance_remediation_scope == 'failed_rules'
+
+    - name: Remediate | Check the target hosts
+      ansible.builtin.include_tasks:
+        file: targets.yml
+
+    - name: Remediate | Create a temporary folder for the remediation tasks
+      ansible.builtin.tempfile:
+        state: directory
+      register: __openscap_remediation_dir
+      run_once: true
+      delegate_to: localhost
+      check_mode: false
+
+    # Needed for the playbooks and oscap even in check-only mode (the scan installs it too)
+    - name: Remediate | Install the SCAP Security Guide
+      ansible.builtin.dnf:
+        name: [scap-security-guide, openscap-scanner]
+        state: present
+      become: true
+      check_mode: false
+
+    - name: Remediate | Get the remediation playbook
+      ansible.builtin.include_tasks:
+        file: "remediate_{{ satellite_openscap_compliance_remediation_scope }}.yml"
+
+    - name: Remediate | Convert the playbook to a tasks file
+      ansible.builtin.copy:
+        content: >-
+          {{ ([{'name': 'Remediation | Set the baseline variables', 'ansible.builtin.set_fact': __openscap_play.vars | default({})}]
+              + __openscap_play.tasks | default([])) | to_nice_yaml(indent=2, width=1000) }}
+        dest: "{{ __openscap_remediation_dir.path }}/{{ inventory_hostname }}-tasks.yml"
+        mode: "0600"
+      vars:
+        __openscap_play: >-
+          {{ lookup('ansible.builtin.file', __openscap_remediation_dir.path ~ '/' ~ inventory_hostname ~ '-playbook.yml')
+             | from_yaml | first }}
+      delegate_to: localhost
+      check_mode: false
+
+    - name: Remediate | Apply the baseline ({{ 'check only' if satellite_openscap_compliance_check_only | bool else 'changing the host' }})
+      ansible.builtin.include_tasks:
+        file: "{{ __openscap_remediation_dir.path }}/{{ inventory_hostname }}-tasks.yml"
+        apply:
+          become: true
+          check_mode: "{{ satellite_openscap_compliance_check_only | bool }}"
+  always:
+    - name: Remediate | Remove the temporary files
+      ansible.builtin.file:
+        path: "{{ __openscap_temporary_path }}"
+        state: absent
+      loop: "{{ [__satellite_ca_file.path | default(''), __openscap_remediation_dir.path | default('')] | select | list }}"
+      loop_control:
+        loop_var: __openscap_temporary_path
+      run_once: true
+      delegate_to: localhost
+      check_mode: false
+...

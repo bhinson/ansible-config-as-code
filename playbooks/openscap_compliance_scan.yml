@@ -1,0 +1,16 @@
+---
+# OpenSCAP compliance scan with Satellite (compliance policy, SCAP content, ARF reports) run on the hosts by this job.
+# In AAP: job template "OpenSCAP compliance | Scan hosts" (inventory "OpenSCAP compliance - Satellite hosts", limit =
+# targets; credentials: machine credential (sudo user), "OpenSCAP compliance - Satellite", optional "OpenSCAP compliance
+# - report publisher"). Host tasks become root themselves; Satellite and cluster calls run on the controller.
+#   Local test: ansible-playbook -i <inventory> playbooks/openscap_compliance_scan.yml -e @my-vars.yml
+- name: OpenSCAP compliance scan
+  hosts: all
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Run the scan
+      ansible.builtin.include_role:
+        name: satellite_openscap_compliance
+        tasks_from: scan.yml
+...

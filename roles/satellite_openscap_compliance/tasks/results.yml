@@ -1,0 +1,44 @@
+---
+# Per scanned host (on the controller): wait for the new ARF report in Satellite, read its pass/fail counts and, for the
+# report web server, download its HTML version.
+- name: Results | Wait for the host's new ARF report in Satellite
+  ansible.builtin.uri:
+    url: >-
+      {{ __satellite_url }}/api/compliance/arf_reports?per_page=5&order={{ 'id DESC' | urlencode }}&search={{
+      ('host = "' ~ __openscap_satellite_hosts[inventory_hostname].name ~ '" and compliance_policy = "'
+       ~ __openscap_policy_names_by_major[__openscap_major] ~ '"') | urlencode }}
+  register: __openscap_reports
+  delegate_to: localhost
+  check_mode: false
+  until: __openscap_reports.json.results | selectattr('id', 'gt', __openscap_last_report_id | int) | list | length > 0
+  retries: "{{ (satellite_openscap_compliance_report_wait | int / 10) | round(0, 'ceil') | int }}"
+  delay: 10
+  failed_when: false
+  when: __openscap_host_status == 'scanned'
+
+- name: Results | Keep the ARF report
+  ansible.builtin.set_fact:
+    __openscap_report: >-
+      {{ __openscap_reports.json.results | default([]) | selectattr('id', 'gt', __openscap_last_report_id | int)
+         | first | default({}) }}
+  when: __openscap_host_status == 'scanned'
+
+- name: Results | Record a missing ARF report
+  ansible.builtin.set_fact:
+    __openscap_host_status: report not found in Satellite (check the OpenSCAP proxy and the client's upload)
+  when:
+    - __openscap_host_status == 'scanned'
+    - __openscap_report.id is not defined
+
+- name: Results | Download the HTML report
+  ansible.builtin.uri:
+    url: "{{ __satellite_url }}/api/compliance/arf_reports/{{ __openscap_report.id }}/download_html"
+    dest: "{{ __openscap_report_dir.path }}/{{ inventory_hostname }}.html"
+    mode: "0644"
+    return_content: false
+  delegate_to: localhost
+  check_mode: false
+  when:
+    - __openscap_report.id is defined
+    - __openscap_report_dir.path is defined
+...

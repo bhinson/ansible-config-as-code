@@ -1,5 +1,26 @@
-# Report web server for OpenSCAP scan reports: UBI httpd serving a persistent volume. The scan job template copies
-# reports into /var/www/html/reports/<scan>/ and rewrites /var/www/html/index.html (kubernetes.core.k8s_cp).
+# Report web server for OpenSCAP scan reports: UBI httpd serving a persistent volume with directory listing (newest
+# first). The scan job copies each scan's folder <date>-<time>-<profile>/ (one HTML report per host + summary.html) into
+# /var/www/html with kubernetes.core.k8s_cp as the publisher service account, which may only read pods and Routes and
+# exec into pods in this namespace. The retention CronJob deletes scan folders older than the retention.
+# No sign-in (design choice): anyone who reaches the Route can read the reports; limit it with the source address
+# allowlist, or put an OpenShift OAuth proxy in front of httpd.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ openshift_openscap_compliance_report_server_name }}-httpd
+  namespace: {{ openshift_openscap_compliance_namespace }}
+  labels:
+    app.kubernetes.io/name: {{ openshift_openscap_compliance_report_server_name }}
+    app.kubernetes.io/part-of: openscap-compliance
+data:
+  # Replaces the image's welcome.conf, which shows the httpd test page instead of a listing of the document root
+  welcome.conf: |
+    <Directory "/var/www/html">
+        Options +Indexes
+        IndexOptions FancyIndexing HTMLTable NameWidth=* SuppressDescription FoldersFirst
+        IndexOrderDefault Descending Name
+    </Directory>
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -61,10 +82,16 @@ spec:
           volumeMounts:
             - name: reports
               mountPath: /var/www/html
+            - name: httpd-config
+              mountPath: /etc/httpd/conf.d/welcome.conf
+              subPath: welcome.conf
       volumes:
         - name: reports
           persistentVolumeClaim:
             claimName: {{ openshift_openscap_compliance_report_server_name }}
+        - name: httpd-config
+          configMap:
+            name: {{ openshift_openscap_compliance_report_server_name }}-httpd
 ---
 apiVersion: v1
 kind: Service
@@ -106,3 +133,121 @@ spec:
   tls:
     termination: edge
     insecureEdgeTerminationPolicy: Redirect
+---
+# Deletes scan folders older than the retention. The volume is ReadWriteOnce (mountable by pods on one node at a time),
+# so the job runs on the web server's node (pod affinity).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ openshift_openscap_compliance_report_server_name }}-retention
+  namespace: {{ openshift_openscap_compliance_namespace }}
+  labels:
+    app.kubernetes.io/name: {{ openshift_openscap_compliance_report_server_name }}-retention
+    app.kubernetes.io/part-of: openscap-compliance
+spec:
+  schedule: "{{ openshift_openscap_compliance_report_retention_schedule }}"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: {{ openshift_openscap_compliance_report_server_name }}-retention
+            app.kubernetes.io/part-of: openscap-compliance
+        spec:
+          restartPolicy: OnFailure
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: {{ openshift_openscap_compliance_report_server_name }}
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: retention
+              image: {{ openshift_openscap_compliance_report_retention_image }}
+              command:
+                - /bin/sh
+                - -c
+                - >-
+                  find /reports -mindepth 1 -maxdepth 1 -type d
+                  -mtime +{{ openshift_openscap_compliance_report_retention_days | int }}
+                  -print -exec rm -rf {} +
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests: {cpu: 10m, memory: 16Mi}
+                limits: {memory: 64Mi}
+              volumeMounts:
+                - name: reports
+                  mountPath: /reports
+          volumes:
+            - name: reports
+              persistentVolumeClaim:
+                claimName: {{ openshift_openscap_compliance_report_server_name }}
+---
+# Publisher: the scan job copies reports with this service account's token (AAP credential "... report publisher")
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ openshift_openscap_compliance_report_publisher_name }}
+  namespace: {{ openshift_openscap_compliance_namespace }}
+  labels:
+    app.kubernetes.io/part-of: openscap-compliance
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ openshift_openscap_compliance_report_publisher_name }}
+  namespace: {{ openshift_openscap_compliance_namespace }}
+  labels:
+    app.kubernetes.io/part-of: openscap-compliance
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  # k8s_cp runs tar in the pod; WebSocket exec (Kubernetes 1.30+) needs get, the older protocol create
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [get, create]
+  - apiGroups: [route.openshift.io]
+    resources: [routes]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ openshift_openscap_compliance_report_publisher_name }}
+  namespace: {{ openshift_openscap_compliance_namespace }}
+  labels:
+    app.kubernetes.io/part-of: openscap-compliance
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ openshift_openscap_compliance_report_publisher_name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ openshift_openscap_compliance_report_publisher_name }}
+    namespace: {{ openshift_openscap_compliance_namespace }}
+---
+# Long-lived token of the publisher service account (filled in by the cluster)
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata:
+  name: {{ openshift_openscap_compliance_report_publisher_name }}-token
+  namespace: {{ openshift_openscap_compliance_namespace }}
+  labels:
+    app.kubernetes.io/part-of: openscap-compliance
+  annotations:
+    kubernetes.io/service-account.name: {{ openshift_openscap_compliance_report_publisher_name }}

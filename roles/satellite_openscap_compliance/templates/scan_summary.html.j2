@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>OpenSCAP compliance scan {{ __openscap_scan_folder }}</title>
+  <style>
+    body { font-family: sans-serif; margin: 2em; }
+    table { border-collapse: collapse; }
+    th, td { border: 1px solid #ccc; padding: 0.3em 0.8em; text-align: left; }
+    .pass { color: #1e7b34; font-weight: bold; }
+    .fail { color: #b3261e; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>OpenSCAP compliance scan</h1>
+  <p>Baseline <strong>{{ __openscap_profile_short_name }}</strong>, {{ __openscap_scan_time }}{% if tower_job_id is defined %},
+    Ansible Automation Platform job {{ tower_job_id }}{% endif %}: {{ __openscap_counts }}.</p>
+  <table>
+    <tr><th>Host</th><th>Result</th><th>Passed</th><th>Failed</th><th>Other</th><th>Reports</th></tr>
+{% for __row in __openscap_summary_rows %}
+    <tr>
+      <td>{{ __row.host | e }}</td>
+{% if __row.compliant is none %}
+      <td>{{ __row.status | e }}</td><td></td><td></td><td></td><td></td>
+{% else %}
+      <td class="{{ 'pass' if __row.compliant else 'fail' }}">{{ 'Compliant' if __row.compliant else 'Not compliant' }}</td>
+      <td>{{ __row.passed }}</td><td>{{ __row.failed }}</td><td>{{ __row.othered }}</td>
+      <td><a href="{{ __row.host | urlencode }}.html">HTML report</a> | <a href="{{ __row.satellite_report }}">Satellite ARF report</a></td>
+{% endif %}
+    </tr>
+{% endfor %}
+  </table>
+</body>
+</html>

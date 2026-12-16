@@ -1,0 +1,14 @@
+---
+# Satellite preparation for OpenSCAP compliance scans: Satellite Client repositories (and optionally the BaseOS and
+# AppStream repositories) enabled, synchronized and added to content views. In AAP: job template "OpenSCAP compliance |
+# Configure Satellite" (credential "OpenSCAP compliance - Satellite").
+#   Local test: ansible-playbook playbooks/satellite_openscap_compliance.yml -e @my-vars.yml
+- name: Configure Satellite for OpenSCAP compliance
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Configure Satellite
+      ansible.builtin.include_role:
+        name: satellite_openscap_compliance
+        tasks_from: configure.yml
+...

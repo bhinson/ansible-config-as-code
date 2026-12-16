@@ -1,0 +1,161 @@
+---
+# One RHEL major version (__openscap_policy_major): SCAP content named after the SCAP Security Guide version of the first
+# host with that version, and the policy "<prefix><profile> - RHEL <major>" pointing at it with the hosts assigned.
+- name: Satellite policy major | Pick the hosts and the content source host
+  ansible.builtin.set_fact:
+    __openscap_major_hosts: "{{ __openscap_targets | select('in', __openscap_major_host_list) | list }}"
+    __openscap_content_source: "{{ __openscap_major_host_list | first }}"
+    __openscap_content_title: >-
+      {{ satellite_openscap_compliance_name_prefix }}RHEL {{ __openscap_policy_major }} - SCAP Security Guide
+      {{ hostvars[__openscap_major_host_list | first].__openscap_ssg_version }}
+    __openscap_policy_name: >-
+      {{ satellite_openscap_compliance_name_prefix }}{{ hostvars[__openscap_major_host_list | first].__openscap_profile_short }}
+      - RHEL {{ __openscap_policy_major }}
+  vars:
+    __openscap_major_host_list: >-
+      {{ __openscap_targets | map('extract', hostvars) | selectattr('__openscap_major', 'equalto', __openscap_policy_major)
+         | map(attribute='inventory_hostname') | list }}
+
+- name: Satellite policy major | Look up the SCAP content
+  ansible.builtin.uri:
+    url: "{{ __satellite_url }}/api/compliance/scap_contents?search={{ ('title = \"' ~ __openscap_content_title ~ '\"') | urlencode }}"
+  register: __openscap_content_lookup
+  check_mode: false
+
+- name: Satellite policy major | Upload the SCAP content from the SCAP Security Guide data stream
+  when: __openscap_content_lookup.json.results | length == 0
+  block:
+    - name: Satellite policy major | Create a temporary directory for the data stream
+      ansible.builtin.tempfile:
+        state: directory
+      register: __openscap_content_dir
+      check_mode: false
+
+    - name: Satellite policy major | Fetch the data stream from {{ __openscap_content_source }}
+      ansible.builtin.fetch:
+        src: "{{ hostvars[__openscap_content_source].__openscap_data_stream }}"
+        dest: "{{ __openscap_content_dir.path }}/data-stream.xml"
+        flat: true
+      delegate_to: "{{ __openscap_content_source }}"
+      become: true
+      check_mode: false
+
+    - name: Satellite policy major | Upload the SCAP content
+      redhat.satellite.scap_content:
+        title: "{{ __openscap_content_title }}"
+        scap_file: "{{ __openscap_content_dir.path }}/data-stream.xml"
+        organizations: ["{{ satellite_openscap_compliance_organization }}"]
+        locations: "{{ __openscap_major_hosts | map('extract', __openscap_satellite_hosts) | map(attribute='location_name')
+                       | select | unique | list }}"
+        state: present
+  always:
+    - name: Satellite policy major | Remove the temporary data stream directory
+      ansible.builtin.file:
+        path: "{{ __openscap_content_dir.path }}"
+        state: absent
+      when: __openscap_content_dir.path is defined
+      check_mode: false
+
+- name: Satellite policy major | Read the SCAP content and its profiles
+  ansible.builtin.uri:
+    url: "{{ __satellite_url }}/api/compliance/scap_contents?search={{ ('title = \"' ~ __openscap_content_title ~ '\"') | urlencode }}"
+  register: __openscap_content_lookup
+  check_mode: false
+
+# Check mode doesn't upload, so a first check run can't go further
+- name: Satellite policy major | Stop in check mode when the content would be uploaded
+  ansible.builtin.meta: end_play
+  when: ansible_check_mode and __openscap_content_lookup.json.results | length == 0
+
+- name: Satellite policy major | Read the SCAP content profiles
+  ansible.builtin.uri:
+    url: "{{ __satellite_url }}/api/compliance/scap_contents/{{ __openscap_content_lookup.json.results[0].id }}"
+  register: __openscap_content
+  check_mode: false
+
+- name: Satellite policy major | Find the profile
+  ansible.builtin.set_fact:
+    __openscap_content_profile: >-
+      {{ __openscap_content.json.scap_content_profiles
+         | selectattr('profile_id', 'equalto', hostvars[__openscap_content_source].__openscap_profile_id) | first | default({}) }}
+
+# A baseline that this RHEL version's content doesn't have: its hosts are skipped (reported), the others continue
+- name: Satellite policy major | Skip the hosts when their content lacks the baseline
+  ansible.builtin.set_fact:
+    __openscap_host_status: >-
+      skipped (baseline {{ hostvars[__openscap_content_source].__openscap_profile_short }} is not in the RHEL
+      {{ __openscap_policy_major }} SCAP Security Guide; available: {{ __openscap_content.json.scap_content_profiles
+      | map(attribute='profile_id') | map('regex_replace', '^xccdf_org\\.ssgproject\\.content_profile_', '') | sort | join(', ') }})
+  delegate_to: "{{ __openscap_skipped_host }}"
+  delegate_facts: true
+  loop: "{{ __openscap_major_hosts }}"
+  loop_control:
+    loop_var: __openscap_skipped_host
+  when: __openscap_content_profile.id is not defined
+
+- name: Satellite policy major | Create the policy and assign the hosts
+  when: __openscap_content_profile.id is defined
+  block:
+    - name: Satellite policy major | Look up the policy
+      ansible.builtin.uri:
+        url: "{{ __satellite_url }}/api/compliance/policies?search={{ ('name = \"' ~ __openscap_policy_name ~ '\"') | urlencode }}"
+      register: __openscap_policy_lookup
+      check_mode: false
+
+    - name: Satellite policy major | Read the policy
+      ansible.builtin.uri:
+        url: "{{ __satellite_url }}/api/compliance/policies/{{ __openscap_policy_lookup.json.results[0].id }}"
+      register: __openscap_policy
+      check_mode: false
+      when: __openscap_policy_lookup.json.results | length > 0
+
+    - name: Satellite policy major | Build the policy
+      ansible.builtin.set_fact:
+        __openscap_policy_body: >-
+          {{ {'name': __openscap_policy_name,
+              'description': 'Baseline ' ~ hostvars[__openscap_content_source].__openscap_profile_short ~ ' for RHEL '
+                             ~ __openscap_policy_major ~ ', scanned by Ansible Automation Platform jobs (manual deployment)',
+              'deploy_by': 'manual',
+              'scap_content_id': __openscap_content_lookup.json.results[0].id | int,
+              'scap_content_profile_id': __openscap_content_profile.id | int,
+              'period': satellite_openscap_compliance_policy_period,
+              'weekday': satellite_openscap_compliance_policy_weekday,
+              'organization_ids': [__satellite_organization_id | int],
+              'location_ids': ((__openscap_policy.json.locations | default([]) | map(attribute='id') | list)
+                               + (__openscap_major_hosts | map('extract', __openscap_satellite_hosts) | map(attribute='location_id')
+                                  | select | list)) | map('int') | unique | sort,
+              'host_ids': ((__openscap_policy.json.hosts | default([]) | map(attribute='id') | list)
+                           + (__openscap_major_hosts | map('extract', __openscap_satellite_hosts) | map(attribute='id') | list))
+                          | map('int') | unique | sort} }}
+
+    # Compare what Satellite has with what is wanted, so a rerun doesn't report a change
+    - name: Satellite policy major | Create or update the policy
+      ansible.builtin.uri:
+        url: >-
+          {{ __satellite_url }}/api/compliance/policies{{ ('/' ~ __openscap_policy.json.id) if __openscap_policy.json is defined else '' }}
+        method: "{{ 'PUT' if __openscap_policy.json is defined else 'POST' }}"
+        body_format: json
+        body: "{{ {'policy': __openscap_policy_body} }}"
+        status_code: [200, 201]
+      changed_when: true
+      when: >-
+        __openscap_policy.json is not defined
+        or __openscap_policy.json.scap_content_id != __openscap_policy_body.scap_content_id
+        or __openscap_policy.json.scap_content_profile_id != __openscap_policy_body.scap_content_profile_id
+        or (__openscap_policy.json.hosts | map(attribute='id') | sort) != __openscap_policy_body.host_ids
+        or (__openscap_policy.json.locations | map(attribute='id') | sort) != __openscap_policy_body.location_ids
+
+    - name: Satellite policy major | Read the policy ID
+      ansible.builtin.uri:
+        url: "{{ __satellite_url }}/api/compliance/policies?search={{ ('name = \"' ~ __openscap_policy_name ~ '\"') | urlencode }}"
+      register: __openscap_policy_lookup
+      check_mode: false
+
+    - name: Satellite policy major | Remember the policy for this RHEL version
+      ansible.builtin.set_fact:
+        __openscap_policy_ids_by_major: >-
+          {{ __openscap_policy_ids_by_major | default({}) | combine({__openscap_policy_major:
+             __openscap_policy_lookup.json.results | map(attribute='id') | list}) }}
+        __openscap_policy_names_by_major: >-
+          {{ __openscap_policy_names_by_major | default({}) | combine({__openscap_policy_major: __openscap_policy_name}) }}
+...

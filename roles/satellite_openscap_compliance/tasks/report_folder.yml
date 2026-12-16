@@ -1,0 +1,36 @@
+---
+# Once, on the controller: scan time and folder name (<date>-<time>-<baseline>[-job<ID>]), a local folder for the HTML
+# reports and, when publishing, the report URL from the web server's Route.
+- name: Report folder | Name the scan
+  ansible.builtin.set_fact:
+    __openscap_profile_short_name: "{{ satellite_openscap_compliance_profile | regex_replace('^xccdf_org\\.ssgproject\\.content_profile_', '') }}"
+    __openscap_scan_time: "{{ now(utc=true, fmt='%Y-%m-%d %H:%M UTC') }}"
+    __openscap_scan_folder: >-
+      {{ now(utc=true, fmt='%Y%m%d-%H%M%S') }}-{{ satellite_openscap_compliance_profile
+         | regex_replace('^xccdf_org\.ssgproject\.content_profile_', '') }}{{ ('-job' ~ tower_job_id) if tower_job_id is defined else '' }}
+    __openscap_report_url: ""
+
+- name: Report folder | Create the local report folder
+  ansible.builtin.tempfile:
+    state: directory
+  register: __openscap_report_dir
+  check_mode: false
+  when: satellite_openscap_compliance_publish_reports | bool
+
+- name: Report folder | Read the report web server Route
+  kubernetes.core.k8s_info:
+    api_version: route.openshift.io/v1
+    kind: Route
+    namespace: "{{ satellite_openscap_compliance_report_server_namespace }}"
+    name: "{{ satellite_openscap_compliance_report_server_name }}"
+    validate_certs: "{{ satellite_openscap_compliance_cluster_validate_certs | bool }}"
+  register: __openscap_report_route
+  when: satellite_openscap_compliance_publish_reports | bool
+
+- name: Report folder | Keep the report URL
+  ansible.builtin.set_fact:
+    __openscap_report_url: "https://{{ __openscap_report_route.resources[0].spec.host }}/{{ __openscap_scan_folder }}"
+  when:
+    - satellite_openscap_compliance_publish_reports | bool
+    - __openscap_report_route.resources | default([]) | length > 0
+...
